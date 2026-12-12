@@ -3,6 +3,10 @@
 A minimal CUDA port of the [Immolate](https://github.com/SpectralPack/Immolate) Balatro seed searcher
 (originally OpenCL). Targets Balatro 1.0.1f. Performance is probably subpar in the current state; the aim is a minimal replication.
 
+## Benchmarks
+After some minor performance tweaks (see setup.sh) benchmarks on a 1xH200 SXM machine yielded about 1.647e9 seeds per second.  
+The total number of valid seeds in Balatro is 2.318e12 (check https://balatrowiki.org/w/Seed) so assuming perfect parallelism on an 8xH200 instance would allow us to search through the entire seed space in about (2.318e12 / (1.647e9 * 8)) = 176 seconds. At current spot prices this would cost us about $2.15. This depends, of course, on the chosen filter. We only tested the `perkeo_observatory` filter so far and confirmed correctness with https://miaklwalker.github.io/Blueprint. 
+
 ## Files
 
 | File | Port of | Purpose |
