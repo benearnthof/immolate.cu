@@ -100,3 +100,18 @@ bash run_bench.sh
 #   -g   256 -t  512  1562.79 M seeds/s
 #   -g  1024 -t  512  1562.37 M seeds/s
 #   -g   512 -t  512  1547.73 M seeds/s
+
+# to test the speedrun filter as mentioned in this pr: 
+# https://github.com/SpectralPack/Immolate/pull/65
+
+# plain port
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun.cuh"' immolate.cu -o immolate_speedrun
+# lean variant with performance tweak from pr
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun_lean.cuh"' immolate.cu -o immolate_speedrun_lean
+
+# 4090
+./immolate_speedrun -n 1000000000 -c 500 -g 256 -t 192
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 256 -t 192
+# H200
+./immolate_speedrun -n 1000000000 -c 500 -g 4096 -t 256
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 256
