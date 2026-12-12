@@ -1,0 +1,94 @@
+# immolate.cu
+
+A minimal CUDA port of the [Immolate](https://github.com/SpectralPack/Immolate) Balatro seed searcher
+(originally OpenCL). Targets Balatro 1.0.1f. Performance is probably subpar in the current state; the aim is a minimal replication.
+
+## Files
+
+| File | Port of | Purpose |
+|---|---|---|
+| `util.cuh` | `util.cl` | text helpers, pseudohash, Lua-compatible RNG |
+| `seed.cuh` | `seed.cl` | seed representation and skipping |
+| `items.cuh` | `items.cl` | item enums, structs and lists |
+| `cache.cuh` | `cache.cl` | RNG node cache and node names |
+| `instance.cuh` | `instance.cl` | game instance, RNG access, locks |
+| `functions.cuh` | `functions.cl` | item generation helpers used by filters |
+| `perkeo_observatory.cuh` | `perkeo_observatory.cl` | example filter |
+| `immolate.cu` | `immolate.c` + `search.cl` | search kernel and host program |
+
+## Requirements
+
+- NVIDIA GPU and the CUDA Toolkit (`nvcc`)
+- CMake >= 3.24 (only for the CMake build)
+
+## Build
+
+### CMake
+
+```sh
+cmake -B build -DFILTER=perkeo_observatory
+cmake --build build
+./build/Immolate -h
+```
+
+`CUDA_ARCHITECTURES native` builds for the GPU installed in the machine. To target another GPU,
+override it, e.g. `-DCMAKE_CUDA_ARCHITECTURES=89` for an RTX 4090.
+
+### Plain nvcc
+
+```sh
+nvcc -O2 -std=c++14 --fmad=false -arch=sm_89 \
+     -DFILTER_FILE='"perkeo_observatory.cuh"' \
+     immolate.cu -o immolate
+```
+
+Use the `sm_XX` that matches your GPU (4090: `sm_89`, 3090: `sm_86`, A100: `sm_80`, H100: `sm_90`).
+
+> **`--fmad=false` is required.** The pseudohash and Lua RNG rely on separately rounded double
+> operations. Fused multiply-add changes the results and you will get wrong seeds.
+
+## Run
+
+```sh
+./build/Immolate -n 100000000 -c 1
+```
+
+| Flag | Meaning |
+|---|---|
+| `-s <S>` | Starting seed (default: empty). `random` picks a random one. |
+| `-n <N>` | Number of seeds to search (default: full seed pool, 2318107019761). |
+| `-c <C>` | Print seeds scoring at least C (default 1). |
+| `-d <D>` | CUDA device ID (default 0). |
+| `-g <G>` | Number of thread blocks (default 16). |
+| `-t <T>` | Threads per block (default 128). |
+| `--list_devices` | List CUDA devices. |
+| `-h` | Help. |
+
+Output is one line per match: `SEED (score)`.
+
+## Quick sanity check
+
+Searching from the empty seed should find, among others, these seeds (Telescope/Observatory
+plus Perkeo):
+
+```sh
+./build/Immolate -n 200000 -c 1
+# 5XW, 1H3U, 1KX3
+```
+
+The kernel visits seeds in a strided order across threads, so the print order may differ.
+
+## Writing your own filter
+
+1. Create `my_filter.cuh` that includes `functions.cuh` and defines
+   `__device__ inline i64 filter(instance* inst)`. Return a score; seeds with score >= cutoff are printed.
+2. Build with `-DFILTER=my_filter` (CMake) or `-DFILTER_FILE='"my_filter.cuh"'` (nvcc).
+
+See `perkeo_observatory.cuh` for an example.
+
+## Known limitations
+
+- The filter is chosen at build time; the OpenCL `-f` / `-p` options are not supported.
+- Playing cards in the shop are not generated (same as upstream).
+- Older-version and demo branches from the OpenCL code are dropped.
+- Per-thread stack is set to 16 KB in `immolate.cu`; raise it if you get stack/memory errors with larger filters.
