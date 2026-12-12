@@ -17,15 +17,17 @@ p.add_argument("--blocks", type=int, nargs="+",
 p.add_argument("--threads", type=int, nargs="+",
                default=[32, 64, 96, 128, 192, 256, 384, 512, 1024])
 p.add_argument("-d", type=int, default=0, help="CUDA device id")
+p.add_argument("-c", type=int, default=2,
+               help="cutoff passed to the binary; use a value above every possible score so nothing prints")
 args = p.parse_args()
 
 DONE = re.compile(r"Done in ([0-9.]+)s")
 
 
 def run(g, t):
-    # -c 2: the example filter never scores above 1, so nothing is printed and
-    # printf traffic does not distort the timing.
-    cmd = [args.binary, "-n", str(args.n), "-c", "2", "-g", str(g), "-t", str(t), "-d", str(args.d)]
+    # Default -c 2: the perkeo filter never scores above 1, so nothing is printed and
+    # printf traffic does not distort the timing. Pass -c 500 for the speedrun filters.
+    cmd = [args.binary, "-n", str(args.n), "-c", str(args.c), "-g", str(g), "-t", str(t), "-d", str(args.d)]
     t0 = time.perf_counter()
     out = subprocess.run(cmd, capture_output=True, text=True)
     wall = time.perf_counter() - t0
