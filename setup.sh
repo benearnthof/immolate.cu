@@ -116,3 +116,7 @@ nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun_lean.cuh"
 # H200
 ./immolate_speedrun -n 1000000000 -c 500 -g 4096 -t 256
 ./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 256
+
+FILTER=speedrun      CUTOFF=500 bash run_bench.sh
+FILTER=speedrun_lean CUTOFF=500 bash run_bench.sh
+
