@@ -1,0 +1,86 @@
+git clone https://github.com/benearnthof/immolate.cu.git
+cd immolate.cu
+
+nvidia-smi
+nvcc --version      # needs the CUDA Toolkit; if missing: apt update && apt install -y nvidia-cuda-toolkit
+cmake --version     # needs >= 3.24 for the CMake build
+
+sed -i 's|CUDA_CHECK(cudaGetDeviceProperties(&p, d));|CUDA_CHECK(cudaGetDeviceProperties(\&p, d));\n                int clk_khz = 0;\n                CUDA_CHECK(cudaDeviceGetAttribute(\&clk_khz, cudaDevAttrClockRate, d));|' immolate.cu
+sed -i 's|p.clockRate / 1000|clk_khz / 1000|' immolate.cu
+
+nvcc -O2 -std=c++17 --fmad=false -arch=sm_89 \
+     -DFILTER_FILE='"perkeo_observatory.cuh"' \
+     immolate.cu -o immolate
+
+./immolate --list_devices
+./immolate -n 200000 -c 1 -g 512 -t 128
+
+# Immolate (CUDA port) based on Beta v1.0.1f.1
+# Starting searcher...
+# 1KX3 (1)
+# 5XW (1)
+# 1H3U (1)
+# Done in 0.073293s
+# in such short runs kernel launch overhead dominates of course.
+
+./immolate -n 1000000000 -c 1 -g 128 -t 64
+# ...
+# ILU5T8 (1)
+# I4EM2R (1)
+# IROSLD (1)
+# Done in 6.848598s
+# roughly 146.015.286 seeds per second!
+
+# grid search to find optimal launch parameters
+python3 bench.py ./immolate
+# peaks at around 140M seeds/second on a 4090
+# Top 3:
+#   -g   128 -t   64   142.64 M seeds/s
+#   -g   256 -t   32   142.02 M seeds/s
+#   -g    64 -t   96   141.97 M seeds/s
+
+bash profile.sh 128 64      # args: blocks, threads
+# unfortunately nsight compute requires admin permissions for profiling which VMs do not provide us with.
+cat /proc/driver/nvidia/params | grep -i ProfilingAdminOnly
+
+./immolate -n 1000000000 -c 1 -g 128 -t 64
+
+# to check correctness after changes we establish baseline via
+./regress.sh baseline
+# then compare to output after changes have been made via
+./regress.sh check
+
+# performance changes 
+# util.cuh
+# decrease from 256 to 96 bytes with in-place text_append_cstr and text_append_int.
+# pseudohash takes argument by reference
+# cache.cuh
+# Name builders append into one caller-owned buffer instead of returning the full 260 byte text from every individual switch case.
+# This should decrease the per case stack frame substantially.
+# old by-value functions remain as wrappers
+# instance.cuh
+# each node is now a 16-byte entry, a packed 64-bit key plus RNG state, 
+# decreased from 48 bytes. Lookup compares one integer per node instead of comparing depth, types, and ids one by one.
+# immolate.cu
+# i_init(&inst, seed) initializes the instance in place and skips zeroing the cache nodes, which are never read before being written to. 
+# i_new is a wrapper now, also removed 16KB stack-limit setting since profiling revealed ~25KB stack frame anyway.
+
+nvcc -O2 -std=c++17 --fmad=false -arch=sm_89 -Xptxas -v \
+     -DFILTER_FILE='"perkeo_observatory.cuh"' immolate.cu -o immolate 2>&1 | grep -E "registers|stack|spill"
+
+./regress.sh check
+
+python3 bench.py ./immolate
+
+# after these fixes we now obtain promising results
+# Top 10:
+#   -g   256 -t  192   598.63 M seeds/s
+#   -g   768 -t  512   597.86 M seeds/s
+#   -g   256 -t  256   597.31 M seeds/s
+#   -g  1024 -t   32   596.90 M seeds/s
+#   -g  8192 -t  256   596.85 M seeds/s
+#   -g  1536 -t  512   596.69 M seeds/s
+#   -g  1536 -t   32   596.69 M seeds/s
+#   -g  8192 -t  192   596.51 M seeds/s
+#   -g   768 -t   64   596.48 M seeds/s
+#   -g  8192 -t  384   596.01 M seeds/s

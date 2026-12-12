@@ -12,8 +12,14 @@ typedef unsigned int u32;
 // ---------------------------------------------------------------------------
 // Fixed-size string
 // ---------------------------------------------------------------------------
+// Longest string we ever build is an RNG node name plus the seed (about 50 chars).
+// Keep this small: text values live on each thread's stack.
+#ifndef TEXT_MAX
+#define TEXT_MAX 96
+#endif
+
 typedef struct Text {
-    char str[256];
+    char str[TEXT_MAX];
     int len;
 } text;
 
@@ -37,6 +43,27 @@ __device__ inline text text_concat(text a, text b) {
     return temp;
 }
 
+// In-place appends (no by-value copies of `text`). x must be >= 0.
+__device__ inline void text_append_cstr(text* t, const char* s) {
+    int n = t->len;
+    while (*s) t->str[n++] = *s++;
+    t->len = n;
+    t->str[n] = '\0';
+}
+
+__device__ inline void text_append_int(text* t, int x) {
+    char buf[12];
+    int d = 0;
+    do {
+        buf[d++] = '0' + x % 10;
+        x /= 10;
+    } while (x > 0);
+    int n = t->len;
+    while (d > 0) t->str[n++] = buf[--d];
+    t->len = n;
+    t->str[n] = '\0';
+}
+
 __device__ inline double fract(double f) {
     return f - floor(f);
 }
@@ -51,7 +78,7 @@ __device__ inline double fract(double f) {
 // Build with --fmad=false so a*b+c is not fused; the result must match Lua's
 // separately-rounded double arithmetic.
 // ---------------------------------------------------------------------------
-__device__ inline double pseudohash(text s) {
+__device__ inline double pseudohash(const text& s) {
     double num = 1;
     for (int i = s.len - 1; i >= 0; i--) {
         double a = 1.1239285023 / num * s.str[i] * 3.141592653589793116;

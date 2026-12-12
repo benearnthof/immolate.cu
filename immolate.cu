@@ -42,7 +42,8 @@ __global__ void search(char8 starting_seed, i64 num_seeds, i64* filter_cutoff) {
     seed sd = s_new_c8(starting_seed);
     s_skip(&sd, gid);
     for (i64 i = gid; i < num_seeds; i += stride) {
-        instance inst = i_new(sd);
+        instance inst;
+        i_init(&inst, sd);
         i64 score = filter(&inst);
         i64 cutoff = *(volatile i64*)filter_cutoff;
         if (score >= cutoff) {
@@ -94,8 +95,10 @@ int main(int argc, char** argv) {
             for (int d = 0; d < n; d++) {
                 cudaDeviceProp p;
                 CUDA_CHECK(cudaGetDeviceProperties(&p, d));
+                int clk_khz = 0;
+                CUDA_CHECK(cudaDeviceGetAttribute(&clk_khz, cudaDevAttrClockRate, d));
                 printf("Device ID %d\nName: %s\nCompute Units: %d\nClock Frequency: %dMHz\n",
-                       d, p.name, p.multiProcessorCount, p.clockRate / 1000);
+                       d, p.name, p.multiProcessorCount, clk_khz / 1000);
             }
             return 0;
         } else if (strcmp(a, "-d") == 0 && hasVal) {
@@ -138,9 +141,8 @@ int main(int argc, char** argv) {
     }
     CUDA_CHECK(cudaSetDevice(deviceID));
 
-    // The game instance and its RNG cache are large; give each thread a roomy stack,
-    // and a big buffer for device-side printf.
-    CUDA_CHECK(cudaDeviceSetLimit(cudaLimitStackSize, 16 * 1024));
+    // Big buffer for device-side printf. (The per-thread stack limit is left at the
+    // default; the runtime raises it automatically to what the kernel needs.)
     CUDA_CHECK(cudaDeviceSetLimit(cudaLimitPrintfFifoSize, 64 * 1024 * 1024));
 
     i64* d_cutoff = NULL;

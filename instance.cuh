@@ -25,19 +25,28 @@ typedef struct GameInstance {
     instance_params params;
 } instance;
 
+// Initialize an instance in place. Only what must be zero is zeroed: the RNG cache
+// nodes are never read before they are written (nextFreeNode = 0), so they are skipped.
+__device__ inline void i_init(instance* inst, seed s) {
+    memset(inst->locked, 0, sizeof(inst->locked));  // everything unlocked
+    inst->locked[0] = true;                         // RETRY is always "locked"
+    memset(&inst->params, 0, sizeof(inst->params)); // vouchers false, deckCards = RETRY (0)
+    memset(&inst->rng, 0, sizeof(inst->rng));
+    inst->sd = s;
+    inst->hashedSeed = pseudohash(s_to_string(&inst->sd));
+    inst->rngCache.generatedFirstPack = false;
+    inst->rngCache.nextFreeNode = 0;
+    inst->params.deck = Red_Deck;
+    inst->params.stake = White_Stake;
+    inst->params.showman = false;
+    inst->params.deckSize = 52;
+    inst->params.handSize = 8;
+}
+
+// Convenience wrapper; prefer i_init to avoid copying the whole struct.
 __device__ inline instance i_new(seed s) {
     instance inst;
-    memset(&inst, 0, sizeof(inst));  // everything unlocked / false / RETRY (0)
-    inst.locked[0] = true;           // RETRY is always "locked"
-    inst.sd = s;
-    inst.hashedSeed = pseudohash(s_to_string(&s));
-    inst.rngCache.generatedFirstPack = false;
-    inst.rngCache.nextFreeNode = 0;
-    inst.params.deck = Red_Deck;
-    inst.params.stake = White_Stake;
-    inst.params.showman = false;
-    inst.params.deckSize = 52;
-    inst.params.handSize = 8;
+    i_init(&inst, s);
     return inst;
 }
 
@@ -45,30 +54,25 @@ __device__ inline instance i_new(seed s) {
 // returns the value used to seed the Lua RNG.
 __device__ inline double get_node_child(instance* inst, const NodePath& p) {
     cache* c = &inst->rngCache;
+    const u64 key = node_key(p);
     int node_id = -1;
 
     for (int i = 0; i < c->nextFreeNode; i++) {
-        if (p.depth != c->nodes[i].depth) continue;
-        bool good = true;
-        for (int n = 0; n < p.depth; n++) {
-            if (p.types[n] != c->nodes[i].nodeTypes[n] || p.ids[n] != c->nodes[i].nodeValues[n]) {
-                good = false;
-                break;
-            }
-        }
-        if (good) {
+        if (c->nodes[i].key == key) {
             node_id = i;
             break;
         }
     }
 
     if (node_id == -1) {
-        node_id = init_node(c, p);
-        text phvalue = node_str(p.types[0], p.ids[0]);
-        for (int i = 1; i < p.depth; i++) {
-            phvalue = text_concat(phvalue, node_str(p.types[i], p.ids[i]));
-        }
-        phvalue = text_concat(phvalue, s_to_string(&inst->sd));
+        node_id = init_node(c, key);
+        // Name of the RNG stream: node strings followed by the seed.
+        text phvalue;
+        phvalue.len = 0;
+        phvalue.str[0] = '\0';
+        for (int i = 0; i < p.depth; i++) append_node_str(&phvalue, p.types[i], p.ids[i]);
+        for (int i = 0; i < inst->sd.len; i++) phvalue.str[phvalue.len++] = s_char_at(&inst->sd, i);
+        phvalue.str[phvalue.len] = '\0';
         c->nodes[node_id].rngState = pseudohash(phvalue);
     }
 
