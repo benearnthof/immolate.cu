@@ -1,0 +1,39 @@
+warm-up run...
+g=  128 t=   64  threads=    8192    2.891s   128.42 M seeds/s
+g=  128 t=  128  threads=   16384    2.342s   158.55 M seeds/s
+g=  128 t=  256  threads=   32768    2.193s   169.31 M seeds/s
+g=  128 t=  512  threads=   65536    1.894s   196.01 M seeds/s
+g=  256 t=   64  threads=   16384    2.444s   151.93 M seeds/s
+g=  256 t=  128  threads=   32768    2.299s   161.48 M seeds/s
+g=  256 t=  256  threads=   65536    2.011s   184.67 M seeds/s
+g=  256 t=  512  threads=  131072    1.375s   270.12 M seeds/s
+g=  512 t=   64  threads=   32768    2.327s   159.54 M seeds/s
+g=  512 t=  128  threads=   65536    2.021s   183.75 M seeds/s
+g=  512 t=  256  threads=  131072    1.378s   269.39 M seeds/s
+g=  512 t=  512  threads=  262144    1.329s   279.30 M seeds/s
+g= 1024 t=   64  threads=   65536    2.025s   183.34 M seeds/s
+g= 1024 t=  128  threads=  131072    1.378s   269.49 M seeds/s
+g= 1024 t=  256  threads=  262144    1.338s   277.53 M seeds/s
+g= 1024 t=  512  threads=  524288    1.302s   285.16 M seeds/s
+g= 2048 t=   64  threads=  131072    1.378s   269.42 M seeds/s
+g= 2048 t=  128  threads=  262144    1.309s   283.69 M seeds/s
+g= 2048 t=  256  threads=  524288    1.321s   281.12 M seeds/s
+g= 2048 t=  512  threads= 1048576    1.286s   288.81 M seeds/s
+g= 4096 t=   64  threads=  262144    1.310s   283.43 M seeds/s
+g= 4096 t=  128  threads=  524288    1.264s   293.65 M seeds/s
+g= 4096 t=  256  threads= 1048576    1.282s   289.59 M seeds/s
+g= 4096 t=  512  threads= 2097152    1.289s   287.96 M seeds/s
+
+Top 10:
+  -g  4096 -t  128   293.65 M seeds/s
+  -g  4096 -t  256   289.59 M seeds/s
+  -g  2048 -t  512   288.81 M seeds/s
+  -g  4096 -t  512   287.96 M seeds/s
+  -g  1024 -t  512   285.16 M seeds/s
+  -g  2048 -t  128   283.69 M seeds/s
+  -g  4096 -t   64   283.43 M seeds/s
+  -g  2048 -t  256   281.12 M seeds/s
+  -g   512 -t  512   279.30 M seeds/s
+  -g  1024 -t  256   277.53 M seeds/s
+
+Saved bench_results.csv

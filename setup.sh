@@ -114,9 +114,36 @@ nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun_lean.cuh"
 ./immolate_speedrun_lean -n 1000000000 -c 500 -g 256 -t 192 # Done in 8.556833s
 # the 4090 setup runs in 16.5 and 8.5 seconds respectively
 # H200
-./immolate_speedrun -n 1000000000 -c 500 -g 4096 -t 256
-./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 256
+./immolate_speedrun -n 1000000000 -c 500 -g 4096 -t 256 # Done in 10.403398s
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 256 # Done in 3.432023s
 
+# benchmarking both speedrun filter implementations on 1xH200
 FILTER=speedrun      CUTOFF=500 bash run_bench.sh
-FILTER=speedrun_lean CUTOFF=500 bash run_bench.sh
+# Top 10:
+#   -g  4096 -t  128    96.64 M seeds/s
+#   -g  2048 -t  512    95.44 M seeds/s
+#   -g  4096 -t  256    95.29 M seeds/s
+#   -g  4096 -t  512    94.11 M seeds/s
+#   -g  2048 -t  128    93.19 M seeds/s
+#   -g  4096 -t   64    93.16 M seeds/s
+#   -g  2048 -t  256    92.21 M seeds/s
+#   -g  1024 -t  512    92.05 M seeds/s
+#   -g  1024 -t  256    90.83 M seeds/s
+#   -g   512 -t  512    90.69 M seeds/s
 
+
+FILTER=speedrun_lean CUTOFF=500 bash run_bench.sh
+# Top 10:
+#   -g  4096 -t  128   293.65 M seeds/s
+#   -g  4096 -t  256   289.59 M seeds/s
+#   -g  2048 -t  512   288.81 M seeds/s
+#   -g  4096 -t  512   287.96 M seeds/s
+#   -g  1024 -t  512   285.16 M seeds/s
+#   -g  2048 -t  128   283.69 M seeds/s
+#   -g  4096 -t   64   283.43 M seeds/s
+#   -g  2048 -t  256   281.12 M seeds/s
+#   -g   512 -t  512   279.30 M seeds/s
+#   -g  1024 -t  256   277.53 M seeds/s
+
+# optimal parameters for a final test
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 128 # Done in 3.398676s

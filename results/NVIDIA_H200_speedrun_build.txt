@@ -1,0 +1,8 @@
+ptxas info    : 11 bytes gmem
+ptxas info    : Compiling entry function '_Z6search5Char8xPx' for 'sm_90'
+ptxas info    : Function properties for _Z6search5Char8xPx
+    2640 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers, 2640 bytes cumulative stack size
+ptxas info    : Compile time = 2770.481 ms
+ptxas info    : Function properties for _Z20next_joker_with_infoP12GameInstance9RNGSourcei
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
