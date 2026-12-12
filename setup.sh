@@ -110,8 +110,9 @@ nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun.cuh"' imm
 nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun_lean.cuh"' immolate.cu -o immolate_speedrun_lean
 
 # 4090
-./immolate_speedrun -n 1000000000 -c 500 -g 256 -t 192
-./immolate_speedrun_lean -n 1000000000 -c 500 -g 256 -t 192
+./immolate_speedrun -n 1000000000 -c 500 -g 256 -t 192 # Done in 16.599223s
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 256 -t 192 # Done in 8.556833s
+# the 4090 setup runs in 16.5 and 8.5 seconds respectively
 # H200
 ./immolate_speedrun -n 1000000000 -c 500 -g 4096 -t 256
 ./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 256
