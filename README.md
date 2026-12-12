@@ -7,6 +7,28 @@ A minimal CUDA port of the [Immolate](https://github.com/SpectralPack/Immolate) 
 After some minor performance tweaks (see setup.sh) benchmarks on a 1xH200 SXM machine yielded about 1.647e9 seeds per second.  
 The total number of valid seeds in Balatro is 2.318e12 (check https://balatrowiki.org/w/Seed) so assuming perfect parallelism on an 8xH200 instance would allow us to search through the entire seed space in about (2.318e12 / (1.647e9 * 8)) = 176 seconds. At current spot prices this would cost us about $2.15. This depends, of course, on the chosen filter. We only tested the `perkeo_observatory` filter so far and confirmed correctness with https://miaklwalker.github.io/Blueprint. 
 
+Update: We now tested the "speedrun" filter with performance tweaks mentioned in https://github.com/SpectralPack/Immolate/pull/65 and obtained the following results:  
+```bash
+git clone https://github.com/benearnthof/immolate.cu.git && cd immolate.cu  
+# plain port
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun.cuh"' immolate.cu -o immolate_speedrun
+# lean variant with performance tweaks from this PR
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"speedrun_lean.cuh"' immolate.cu -o immolate_speedrun_lean
+
+./immolate_speedrun -n 1000000000 -c 500 -g 256 -t 192 # Done in 16.599223s
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 256 -t 192 # Done in 8.556833s
+```
+Running this after a short grid search for good launch parameters on an H200 finished the test in under 3.5 seconds: 
+```bash
+./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 128 # Done in 3.398676s
+```
+Searching over the entire seed space on an 8xH200 instance would take around 16.5 minutes for this filter at an estimated cost of  
+```bash
+((((2.318e12 / (0.293e9 * 8)) / 60)) / 60) * $42.33
+```
+$11.63.  
+
+
 ## Files
 
 | File | Port of | Purpose |
