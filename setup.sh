@@ -84,3 +84,19 @@ python3 bench.py ./immolate
 #   -g  8192 -t  192   596.51 M seeds/s
 #   -g   768 -t   64   596.48 M seeds/s
 #   -g  8192 -t  384   596.01 M seeds/s
+
+# results of a quick benchmark on an 1xH200 instance
+git clone https://github.com/benearnthof/immolate.cu.git && cd immolate.cu
+bash run_bench.sh
+
+# Top 10:
+#   -g  4096 -t  256  1647.23 M seeds/s
+#   -g  4096 -t  128  1641.00 M seeds/s
+#   -g  2048 -t  256  1621.34 M seeds/s
+#   -g  2048 -t  128  1578.36 M seeds/s
+#   -g  4096 -t   64  1570.65 M seeds/s
+#   -g  4096 -t  512  1570.03 M seeds/s
+#   -g  2048 -t  512  1565.05 M seeds/s
+#   -g   256 -t  512  1562.79 M seeds/s
+#   -g  1024 -t  512  1562.37 M seeds/s
+#   -g   512 -t  512  1547.73 M seeds/s
