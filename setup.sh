@@ -361,3 +361,37 @@ Top 10:
   -g  2048 -t  128   296.66 M seeds/s
 
   # it seems our prior results were overly optimistic
+
+git apply stage_timing.patch
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' immolate.cu -o immolate
+./immolate -n 2000000000 -c 2 -g 4096 -t 512 | grep Stage
+
+Stage survivors: 125012432 after Telescope, 7814930 after Observatory
+Stage times: 5.449s Telescope, 0.849s Observatory, 0.267s Perkeo
+
+rm -rf /tmp/probe && mkdir /tmp/probe && cp immolate.cu *.cuh /tmp/probe/
+sed -i 's/^#pragma unroll$/#pragma unroll 1/' /tmp/probe/perkeo_observatory_staged.cuh
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' /tmp/probe/immolate.cu -o /tmp/probe/immolate
+for b in ./immolate /tmp/probe/immolate; do echo $b; $b -n 2000000000 -c 2 -g 4096 -t 512 | grep "Stage times"; done
+
+git apply specialized_kernel2.patch
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' immolate.cu -o immolate
+./immolate -n 2000000000 -c 2 -g 4096 -t 512 | grep Stage
+bash regress.sh check ./immolate
+
+# 4090
+FILTER=perkeo_observatory_staged bash run_bench.sh 
+Top 10:
+  -g  4096 -t  256   334.21 M seeds/s
+  -g  2048 -t  512   333.56 M seeds/s
+  -g  4096 -t  512   331.31 M seeds/s
+  -g  2048 -t  256   328.42 M seeds/s
+  -g  1024 -t  512   327.45 M seeds/s
+  -g  4096 -t  128   326.64 M seeds/s
+  -g  1024 -t  256   325.79 M seeds/s
+  -g  2048 -t  128   325.10 M seeds/s
+  -g   256 -t  512   324.12 M seeds/s
+  -g  4096 -t   64   323.70 M seeds/s
+
+# H200
+FILTER=perkeo_observatory_staged bash run_bench.sh 
