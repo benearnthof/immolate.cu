@@ -12,6 +12,7 @@
 #define FILTER_FILE "perkeo_observatory.cuh"
 #endif
 #include FILTER_FILE  // pulls in functions.cuh -> instance.cuh -> ...
+#include "search.cuh"
 
 #define CUDA_CHECK(call)                                                          \
     do {                                                                          \
@@ -23,38 +24,26 @@
         }                                                                         \
     } while (0)
 
-// atomicMax for signed 64-bit values, built from atomicCAS.
-__device__ inline void atomic_max_i64(i64* addr, i64 val) {
-    u64* a = (u64*)addr;
-    u64 old = *a, assumed;
-    do {
-        assumed = old;
-        if ((i64)assumed >= val) break;
-        old = atomicCAS(a, assumed, (u64)val);
-    } while (old != assumed);
-}
-
-// Port of search.cl. Each thread walks seeds gid, gid+stride, gid+2*stride, ...
-__global__ void search(char8 starting_seed, i64 num_seeds, i64* filter_cutoff) {
+__global__ void search(i64 first, i64 end, i64* filter_cutoff) {
     i64 gid = (i64)blockIdx.x * blockDim.x + threadIdx.x;
     i64 stride = (i64)gridDim.x * blockDim.x;
+    search_thread(gid, stride, first, end, filter_cutoff);
+}
 
-    seed sd = s_new_c8(starting_seed);
-    s_skip(&sd, gid);
-    for (i64 i = gid; i < num_seeds; i += stride) {
-        instance inst;
-        i_init(&inst, sd);
-        i64 score = filter(&inst);
-        i64 cutoff = *(volatile i64*)filter_cutoff;
-        if (score >= cutoff) {
-            text s_str = s_to_string(&sd);
-            printf("%s (%lld)\n", s_str.str, score);
-#ifndef FIXED_FILTER_CUTOFF
-            if (score > cutoff) atomic_max_i64(filter_cutoff, score);
-#endif
-        }
-        s_skip(&sd, stride);
+// Rank of a seed string in search order (inverse of seed_from_rank), or -1 if invalid.
+static i64 rank_of_seed(const char* v) {
+    const char chars[] = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const size_t len = strlen(v);
+    if (len > 8) return -1;
+    i64 offset = 0, count = 1, value = 0;
+    for (size_t j = 0; j < len; j++) {
+        const char* p = strchr(chars, v[j]);
+        if (!p) return -1;
+        offset += count;               // seeds shorter than j+1 characters
+        value += (p - chars) * count;  // first character is the least significant digit
+        count *= NUM_CHARS;
     }
+    return offset + value;
 }
 
 static void print_help() {
@@ -77,9 +66,9 @@ int main(int argc, char** argv) {
     int deviceID = 0;
     int numBlocks = 16;
     int numThreads = 128;
-    char8 startingSeed;
-    memset(&startingSeed, 0, sizeof(startingSeed));
-    i64 numSeeds = 2318107019761LL;
+    i64 firstRank = 0;  // the empty seed
+    const i64 poolSize = 2318107019761LL;
+    i64 numSeeds = poolSize;
     i64 cutoff = 1;
 
     for (int i = 1; i < argc; i++) {
@@ -113,16 +102,16 @@ int main(int argc, char** argv) {
             cutoff = strtoll(argv[++i], NULL, 10);
         } else if (strcmp(a, "-s") == 0 && hasVal) {
             const char* v = argv[++i];
+            char random_seed[9] = {0};
             if (strcmp(v, "random") == 0) {
                 srand((unsigned)time(NULL));
                 const char chars[] = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-                for (int j = 0; j < 8; j++) startingSeed.s[j] = chars[rand() % 35];
-            } else if (strlen(v) <= 8) {
-                memset(&startingSeed, 0, sizeof(startingSeed));
-                for (size_t j = 0; j < strlen(v); j++) startingSeed.s[j] = v[j];
-            } else {
-                printf("Warning: Inputted seed is not valid, ignoring...\n");
+                for (int j = 0; j < 8; j++) random_seed[j] = chars[rand() % 35];
+                v = random_seed;
             }
+            const i64 rank = rank_of_seed(v);
+            if (rank >= 0) firstRank = rank;
+            else printf("Warning: Inputted seed is not valid, ignoring...\n");
         } else if (strcmp(a, "-f") == 0 || strcmp(a, "-p") == 0) {
             printf("Note: %s is not supported in the CUDA port (filter is chosen at build time).\n", a);
             if (hasVal) i++;
@@ -149,9 +138,12 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMalloc(&d_cutoff, sizeof(i64)));
     CUDA_CHECK(cudaMemcpy(d_cutoff, &cutoff, sizeof(i64), cudaMemcpyHostToDevice));
 
+    // Never run past the last 8-character seed.
+    if (numSeeds > poolSize - firstRank) numSeeds = poolSize - firstRank;
+
     printf("Starting searcher...\n");
     clock_t begin = clock();
-    search<<<numBlocks, numThreads>>>(startingSeed, numSeeds, d_cutoff);
+    search<<<numBlocks, numThreads>>>(firstRank, firstRank + numSeeds, d_cutoff);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());  // also flushes device printf
     clock_t end = clock();

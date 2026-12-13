@@ -51,7 +51,7 @@ fi
 [ -x ./immolate ] || { echo "./immolate missing"; exit 1; }
 
 # ---------------------------------------------------------------- correctness
-REF=tests/perkeo_observatory_n1000000000.txt
+REF=tests/perkeo_observatory_n1892332261.txt
 if [ "$SKIP_REGRESS" != 1 ] && [ "$FILTER" = perkeo_observatory ] && [ -f "$REF" ]; then
     echo "== regression check"
     G=256 T=256 bash ./regress.sh check ./immolate \

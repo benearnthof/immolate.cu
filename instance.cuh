@@ -16,6 +16,24 @@ typedef struct InstanceParameters {
     int handSize;
 } instance_params;
 
+// ---------------------------------------------------------------------------
+// Shared pseudohash state
+//
+// pseudohash(key + seed) walks the string backwards, so it consumes seed characters
+// len-1 .. 1 first. That partial result depends only on those characters and on the
+// key's length, so sibling seeds (differing in character 0 only) can reuse it.
+// The owner must set valid = 0 whenever any character other than 0, or the seed
+// length, changes.
+// ---------------------------------------------------------------------------
+#ifndef PH_KEYLENS
+#define PH_KEYLENS 48  // longer keys still work, they are just not cached
+#endif
+
+typedef struct PhShared {
+    u64 valid;  // bit k set: state[k] is filled
+    double state[PH_KEYLENS];
+} ph_shared;
+
 typedef struct GameInstance {
     seed sd;
     cache rngCache;
@@ -23,17 +41,45 @@ typedef struct GameInstance {
     lrandom rng;
     bool locked[ITEMS_END];
     instance_params params;
+    ph_shared* ph;  // may be null: hash without sharing
 } instance;
+
+// Hash state after all seed characters, for a key of length klen placed before the seed.
+__device__ inline double seed_hash_state(instance* inst, int klen) {
+    const seed& s = inst->sd;
+    ph_shared* ph = inst->ph;
+    const bool cacheable = ph != nullptr && klen < PH_KEYLENS;
+    double num = 1;
+    if (cacheable && ((ph->valid >> klen) & 1)) {
+        num = ph->state[klen];
+    } else {
+        for (int j = s.len - 1; j >= 1; j--) num = ph_step(num, SEEDCHARS[s.data[j]], klen + j);
+        if (cacheable) {
+            ph->state[klen] = num;
+            ph->valid |= 1ULL << klen;
+        }
+    }
+    if (s.len > 0) num = ph_step(num, SEEDCHARS[s.data[0]], klen);
+    return num;
+}
+
+// pseudohash(key + seed), bit for bit.
+__device__ inline double pseudohash_with_seed(instance* inst, const text& key) {
+    double num = seed_hash_state(inst, key.len);
+    for (int i = key.len - 1; i >= 0; i--) num = ph_step(num, key.str[i], i);
+    return num;
+}
 
 // Initialize an instance in place. Only what must be zero is zeroed: the RNG cache
 // nodes are never read before they are written (nextFreeNode = 0), so they are skipped.
-__device__ inline void i_init(instance* inst, seed s) {
+__device__ inline void i_init(instance* inst, seed s, ph_shared* ph = nullptr) {
     memset(inst->locked, 0, sizeof(inst->locked));  // everything unlocked
     inst->locked[0] = true;                         // RETRY is always "locked"
     memset(&inst->params, 0, sizeof(inst->params)); // vouchers false, deckCards = RETRY (0)
     memset(&inst->rng, 0, sizeof(inst->rng));
     inst->sd = s;
-    inst->hashedSeed = pseudohash(s_to_string(&inst->sd));
+    inst->ph = ph;
+    inst->hashedSeed = seed_hash_state(inst, 0);  // pseudohash(seed)
     inst->rngCache.generatedFirstPack = false;
     inst->rngCache.nextFreeNode = 0;
     inst->params.deck = Red_Deck;
@@ -66,14 +112,12 @@ __device__ inline double get_node_child(instance* inst, const NodePath& p) {
 
     if (node_id == -1) {
         node_id = init_node(c, key);
-        // Name of the RNG stream: node strings followed by the seed.
+        // The RNG stream is named by the node strings followed by the seed.
         text phvalue;
         phvalue.len = 0;
         phvalue.str[0] = '\0';
         for (int i = 0; i < p.depth; i++) append_node_str(&phvalue, p.types[i], p.ids[i]);
-        for (int i = 0; i < inst->sd.len; i++) phvalue.str[phvalue.len++] = s_char_at(&inst->sd, i);
-        phvalue.str[phvalue.len] = '\0';
-        c->nodes[node_id].rngState = pseudohash(phvalue);
+        c->nodes[node_id].rngState = pseudohash_with_seed(inst, phvalue);
     }
 
     c->nodes[node_id].rngState =

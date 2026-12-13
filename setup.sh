@@ -147,3 +147,23 @@ FILTER=speedrun_lean CUTOFF=500 bash run_bench.sh
 
 # optimal parameters for a final test
 ./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 128 # Done in 3.398676s
+
+# additional performance improvements: shared hashing
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory.cuh"' immolate.cu -o immolate
+
+./regress.sh baseline # we now take 1.8B seeds for a spin as we have swapped character hashing order
+./regress.sh check # should return 5505 matches
+
+python3 bench.py ./immolate
+# Top 10: (4090)
+#   -g   512 -t  512   895.00 M seeds/s
+#   -g   512 -t   96   893.64 M seeds/s
+#   -g  1024 -t   64   893.60 M seeds/s
+#   -g   768 -t   64   893.48 M seeds/s
+#   -g   128 -t  384   893.39 M seeds/s
+#   -g   128 -t  512   893.07 M seeds/s
+#   -g  1024 -t   32   892.45 M seeds/s
+#   -g   512 -t   64   891.60 M seeds/s
+#   -g   512 -t  128   891.37 M seeds/s
+#   -g  1536 -t   32   890.12 M seeds/s
+

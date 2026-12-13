@@ -39,6 +39,27 @@ __device__ inline seed s_new_c8(char8 str_seed) {
     return out;
 }
 
+// Search order: rank 0 is the empty seed, then all seeds of length 1, then length 2, ...
+// Within one length the FIRST character varies fastest, so ranks 1+35k .. 35+35k are
+// "siblings" that differ only in data[0] and can share hashing work.
+__device__ inline seed seed_from_rank(i64 rank) {
+    seed out = s_new_empty();
+    if (rank == 0) return out;
+    i64 n = rank - 1;
+    i64 count = NUM_CHARS;  // number of seeds of length out.len
+    out.len = 1;
+    while (n >= count) {
+        n -= count;
+        count *= NUM_CHARS;
+        out.len++;
+    }
+    for (int j = 0; j < out.len; j++) {
+        out.data[j] = (int)(n % NUM_CHARS);
+        n /= NUM_CHARS;
+    }
+    return out;
+}
+
 __device__ inline char s_char_at(seed* s, int c) {
     return SEEDCHARS[s->data[c]];
 }

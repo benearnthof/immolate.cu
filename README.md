@@ -35,6 +35,7 @@ $11.63.
 |---|---|---|
 | `util.cuh` | `util.cl` | text helpers, pseudohash, Lua-compatible RNG |
 | `seed.cuh` | `seed.cl` | seed representation and skipping |
+| `search.cuh` | `search.cl` | per-thread search loop, 35 sibling seeds per work unit |
 | `items.cuh` | `items.cl` | item enums, structs and lists |
 | `cache.cuh` | `cache.cl` | RNG node cache and node names |
 | `instance.cuh` | `instance.cl` | game instance, RNG access, locks |
@@ -81,7 +82,7 @@ Use the `sm_XX` that matches your GPU (4090: `sm_89`, 3090: `sm_86`, A100: `sm_8
 
 | Flag | Meaning |
 |---|---|
-| `-s <S>` | Starting seed (default: empty). `random` picks a random one. |
+| `-s <S>` | Starting seed (default: empty). `random` picks a random one. Seeds are searched by length, and within a length the first character varies fastest. |
 | `-n <N>` | Number of seeds to search (default: full seed pool, 2318107019761). |
 | `-c <C>` | Print seeds scoring at least C (default 1). |
 | `-d <D>` | CUDA device ID (default 0). |

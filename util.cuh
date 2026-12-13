@@ -78,15 +78,18 @@ __device__ inline double fract(double f) {
 // Build with --fmad=false so a*b+c is not fused; the result must match Lua's
 // separately-rounded double arithmetic.
 // ---------------------------------------------------------------------------
+// One iteration of the hash. `i` is the character's index in the full string.
+__device__ inline double ph_step(double num, char ch, int i) {
+    double a = 1.1239285023 / num * ch * 3.141592653589793116;
+    double b = 3.141592653589793116 * (i + 1);
+    i64 int_part = (i64)(a + b);
+    double fract_part = fract(fract(a) + fract(b));
+    return fract((double)int_part + fract_part);
+}
+
 __device__ inline double pseudohash(const text& s) {
     double num = 1;
-    for (int i = s.len - 1; i >= 0; i--) {
-        double a = 1.1239285023 / num * s.str[i] * 3.141592653589793116;
-        double b = 3.141592653589793116 * (i + 1);
-        i64 int_part = (i64)(a + b);
-        double fract_part = fract(fract(a) + fract(b));
-        num = fract((double)int_part + fract_part);
-    }
+    for (int i = s.len - 1; i >= 0; i--) num = ph_step(num, s.str[i], i);
     return num;
 }
 
