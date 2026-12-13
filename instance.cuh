@@ -5,6 +5,28 @@
 #include "items.cuh"
 #include "cache.cuh"
 
+// One lock flag per item, stored as bits. Used like a bool array:
+//     inst->locked[x] = true;   if (inst->locked[x]) ...
+typedef struct LockSet {
+    u32 bits[(ITEMS_END + 31) / 32];
+
+    struct Ref {
+        u32* word;
+        u32 mask;
+        __device__ operator bool() const { return (*word & mask) != 0; }
+        __device__ Ref& operator=(bool v) {
+            if (v) *word |= mask;
+            else   *word &= ~mask;
+            return *this;
+        }
+        // Without this, locked[a] = locked[b] would copy the proxy, not the flag.
+        __device__ Ref& operator=(const Ref& o) { return *this = static_cast<bool>(o); }
+    };
+
+    __device__ Ref operator[](int i) { return Ref{&bits[i >> 5], 1u << (i & 31)}; }
+    __device__ bool operator[](int i) const { return (bits[i >> 5] >> (i & 31)) & 1u; }
+} lock_set;
+
 typedef struct InstanceParameters {
     item deck;
     item stake;
@@ -39,7 +61,7 @@ typedef struct GameInstance {
     cache rngCache;
     double hashedSeed;
     lrandom rng;
-    bool locked[ITEMS_END];
+    lock_set locked;
     instance_params params;
     ph_shared* ph;  // may be null: hash without sharing
 } instance;
@@ -70,13 +92,15 @@ __device__ inline double pseudohash_with_seed(instance* inst, const text& key) {
     return num;
 }
 
-// Initialize an instance in place. Only what must be zero is zeroed: the RNG cache
-// nodes are never read before they are written (nextFreeNode = 0), so they are skipped.
+// Initialize an instance in place, writing only what is read before it is written:
+//   - RNG cache nodes: unused while nextFreeNode == 0.
+//   - rng: every draw goes through a NodePath, which reseeds it first.
+//   - deckCards: only element 0 matters; RETRY there makes init_deck() fill the deck.
 __device__ inline void i_init(instance* inst, seed s, ph_shared* ph = nullptr) {
-    memset(inst->locked, 0, sizeof(inst->locked));  // everything unlocked
-    inst->locked[0] = true;                         // RETRY is always "locked"
-    memset(&inst->params, 0, sizeof(inst->params)); // vouchers false, deckCards = RETRY (0)
-    memset(&inst->rng, 0, sizeof(inst->rng));
+    memset(&inst->locked, 0, sizeof(inst->locked));  // everything unlocked
+    inst->locked[RETRY] = true;                      // RETRY is always "locked"
+    memset(inst->params.vouchers, 0, sizeof(inst->params.vouchers));
+    inst->params.deckCards[0] = RETRY;
     inst->sd = s;
     inst->ph = ph;
     inst->hashedSeed = seed_hash_state(inst, 0);  // pseudohash(seed)

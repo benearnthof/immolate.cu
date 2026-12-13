@@ -167,3 +167,18 @@ python3 bench.py ./immolate
 #   -g   512 -t  128   891.37 M seeds/s
 #   -g  1536 -t   32   890.12 M seeds/s
 
+# after bitset tweak
+# Top 10:
+#   -g  1024 -t  384   898.95 M seeds/s
+#   -g   768 -t  512   898.51 M seeds/s
+#   -g  8192 -t  384   898.42 M seeds/s
+#   -g  1536 -t   32   898.22 M seeds/s
+#   -g  4096 -t  192   897.96 M seeds/s
+#   -g  2048 -t  128   897.94 M seeds/s
+#   -g   512 -t  512   897.82 M seeds/s
+#   -g  1536 -t  512   897.51 M seeds/s
+#   -g  1024 -t   32   897.30 M seeds/s
+#   -g   512 -t   64   897.21 M seeds/s
+
+# it seems the bottleneck is now the mutlti stage nature of the filters themselves.
+# some more quick tests on H200, then I'll take a look at individual filters.

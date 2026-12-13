@@ -4,7 +4,7 @@
 #   ./regress.sh baseline [binary]   run the search and store the sorted result as the reference
 #   ./regress.sh check    [binary]   run the same search and diff against the reference
 #
-# Env overrides: N (seeds, default 1000000000), G (blocks, default 128), T (threads, default 64)
+# Env overrides: N (seeds, default 1892332261 = every seed up to length 6), G (blocks, default 128), T (threads, default 64)
 #
 # Results are sorted before saving/comparing, because threads print in a nondeterministic order.
 # The set of seeds found does not depend on -g / -t, so a check may use different launch settings.
@@ -12,7 +12,7 @@ set -euo pipefail
 
 MODE=${1:?usage: $0 baseline|check [binary]}
 BIN=${2:-./immolate}
-N=${N:-1000000000}
+N=${N:-1892332261}
 G=${G:-128}
 T=${T:-64}
 REF=tests/perkeo_observatory_n${N}.txt
