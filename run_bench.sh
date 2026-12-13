@@ -52,7 +52,7 @@ fi
 
 # ---------------------------------------------------------------- correctness
 REF=tests/perkeo_observatory_n1892332261.txt
-if [ "$SKIP_REGRESS" != 1 ] && [ "$FILTER" = perkeo_observatory ] && [ -f "$REF" ]; then
+if [ "$SKIP_REGRESS" != 1 ] && [[ "$FILTER" == perkeo_observatory* ]] && [ -f "$REF" ]; then
     echo "== regression check"
     G=256 T=256 bash ./regress.sh check ./immolate \
         || { echo "REGRESSION FAILED - do not trust any numbers from this build"; exit 1; }

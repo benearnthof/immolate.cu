@@ -15,7 +15,7 @@ __device__ inline void atomic_max_i64(i64* addr, i64 val) {
 
 // A work unit is a run of sibling seeds: unit 0 is the empty seed, unit u >= 1 holds
 // ranks 1+35(u-1) .. 35u.
-__device__ inline i64 seed_unit(i64 rank) {
+__host__ __device__ inline i64 seed_unit(i64 rank) {
     return rank == 0 ? 0 : (rank - 1) / NUM_CHARS + 1;
 }
 

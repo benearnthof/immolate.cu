@@ -2,27 +2,21 @@
 // The filter is chosen at compile time: -DFILTER_FILE='"perkeo_observatory.cuh"'
 // (CMake: -DFILTER=perkeo_observatory). A filter defines
 //     __device__ i64 filter(instance* inst)
+// A filter header may instead provide its own multi-kernel search by defining
+// HAS_STAGED_SEARCH and staged_search(), see perkeo_observatory_staged.cuh.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <chrono>
 #include <cuda_runtime.h>
+#include "cuda_check.cuh"
 
 #ifndef FILTER_FILE
 #define FILTER_FILE "perkeo_observatory.cuh"
 #endif
 #include FILTER_FILE  // pulls in functions.cuh -> instance.cuh -> ...
 #include "search.cuh"
-
-#define CUDA_CHECK(call)                                                          \
-    do {                                                                          \
-        cudaError_t e_ = (call);                                                  \
-        if (e_ != cudaSuccess) {                                                  \
-            fprintf(stderr, "CUDA error %s at %s:%d: %s\n", #call, __FILE__,      \
-                    __LINE__, cudaGetErrorString(e_));                            \
-            exit(EXIT_FAILURE);                                                   \
-        }                                                                         \
-    } while (0)
 
 __global__ void search(i64 first, i64 end, i64* filter_cutoff) {
     i64 gid = (i64)blockIdx.x * blockDim.x + threadIdx.x;
@@ -56,6 +50,7 @@ static void print_help() {
         "-d <D>    Sets the CUDA device ID to D. Defaults to 0.\n"
         "-g <G>    Sets the number of thread blocks to G. Defaults to 16.\n"
         "-t <T>    Sets the number of threads per block to T. Defaults to 128.\n"
+        "-b <B>    Staged filters only: seeds per batch. Defaults to 560 per thread.\n"
         "\n--list_devices   Lists information about the detected CUDA devices.\n"
         "\nThe filter is selected at build time (see README).\n");
 }
@@ -70,6 +65,7 @@ int main(int argc, char** argv) {
     const i64 poolSize = 2318107019761LL;
     i64 numSeeds = poolSize;
     i64 cutoff = 1;
+    i64 batchSize = 0;  // staged filters only, 0 = automatic
 
     for (int i = 1; i < argc; i++) {
         const char* a = argv[i];
@@ -98,6 +94,8 @@ int main(int argc, char** argv) {
             numThreads = atoi(argv[++i]);
         } else if (strcmp(a, "-n") == 0 && hasVal) {
             numSeeds = strtoll(argv[++i], NULL, 10);
+        } else if (strcmp(a, "-b") == 0 && hasVal) {
+            batchSize = strtoll(argv[++i], NULL, 10);
         } else if (strcmp(a, "-c") == 0 && hasVal) {
             cutoff = strtoll(argv[++i], NULL, 10);
         } else if (strcmp(a, "-s") == 0 && hasVal) {
@@ -134,21 +132,31 @@ int main(int argc, char** argv) {
     // default; the runtime raises it automatically to what the kernel needs.)
     CUDA_CHECK(cudaDeviceSetLimit(cudaLimitPrintfFifoSize, 64 * 1024 * 1024));
 
-    i64* d_cutoff = NULL;
-    CUDA_CHECK(cudaMalloc(&d_cutoff, sizeof(i64)));
-    CUDA_CHECK(cudaMemcpy(d_cutoff, &cutoff, sizeof(i64), cudaMemcpyHostToDevice));
-
     // Never run past the last 8-character seed.
     if (numSeeds > poolSize - firstRank) numSeeds = poolSize - firstRank;
 
+#ifndef HAS_STAGED_SEARCH
+    i64* d_cutoff = NULL;
+    CUDA_CHECK(cudaMalloc(&d_cutoff, sizeof(i64)));
+    CUDA_CHECK(cudaMemcpy(d_cutoff, &cutoff, sizeof(i64), cudaMemcpyHostToDevice));
+#endif
+
     printf("Starting searcher...\n");
-    clock_t begin = clock();
+    // Wall clock: clock() only counts CPU time, which can miss time spent waiting on the GPU.
+    const auto begin = std::chrono::steady_clock::now();
+#ifdef HAS_STAGED_SEARCH
+    staged_search(numBlocks, numThreads, firstRank, firstRank + numSeeds, batchSize, cutoff);
+#else
+    if (batchSize != 0) printf("Note: -b only applies to staged filters.\n");
     search<<<numBlocks, numThreads>>>(firstRank, firstRank + numSeeds, d_cutoff);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());  // also flushes device printf
-    clock_t end = clock();
+#endif
+    const auto end = std::chrono::steady_clock::now();
 
+#ifndef HAS_STAGED_SEARCH
     CUDA_CHECK(cudaFree(d_cutoff));
-    printf("Done in %fs\n", (double)(end - begin) / CLOCKS_PER_SEC);
+#endif
+    printf("Done in %fs\n", std::chrono::duration<double>(end - begin).count());
     return EXIT_SUCCESS;
 }
