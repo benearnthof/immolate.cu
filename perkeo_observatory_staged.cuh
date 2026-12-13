@@ -25,11 +25,22 @@
 // ---------------------------------------------------------------------------
 constexpr int PO_VOUCHER1_LEN = 8;  // strlen("Voucher1")
 
+// ph_step() with one change: the integer part of a + b is taken with trunc() instead of
+// a round trip through i64. The result is bit for bit the same (a + b is far inside the
+// i64 range for any nonzero num; num == 0 gives NaN either way).
+__device__ __forceinline__ double po_ph_step(double num, char ch, int i) {
+    double a = 1.1239285023 / num * ch * 3.141592653589793116;
+    double b = 3.141592653589793116 * (i + 1);
+    double int_part = trunc(a + b);
+    double fract_part = fract(fract(a) + fract(b));
+    return fract(int_part + fract_part);
+}
+
 // Hash state after seed characters len-1 .. 1, for a key of length klen before the
 // seed. Shared by sibling seeds, which differ only in character 0.
 __device__ __forceinline__ double po_hash_siblings(const seed& sd, int klen) {
     double num = 1;
-    for (int j = sd.len - 1; j >= 1; j--) num = ph_step(num, SEEDCHARS[sd.data[j]], klen + j);
+    for (int j = sd.len - 1; j >= 1; j--) num = po_ph_step(num, SEEDCHARS[sd.data[j]], klen + j);
     return num;
 }
 
@@ -37,7 +48,7 @@ __device__ __forceinline__ double po_hash_siblings(const seed& sd, int klen) {
 __device__ __forceinline__ bool po_voucher1_is_telescope(double hashedSeed, double node) {
     const char key[] = "Voucher1";
 #pragma unroll
-    for (int i = PO_VOUCHER1_LEN - 1; i >= 0; i--) node = ph_step(node, key[i], i);
+    for (int i = PO_VOUCHER1_LEN - 1; i >= 0; i--) node = po_ph_step(node, key[i], i);
     node = roundDigits(fract(node * 1.72431234 + 2.134453429141), 13);  // as get_node_child()
     lrandom rng = randomseed((node + hashedSeed) / 2);
     return VOUCHERS[l_randint(&rng, 1, VOUCHERS[0])] == Telescope;
@@ -93,8 +104,8 @@ __global__ void po_kernel_telescope(i64 first, i64 end, u64* out, u32* count, u3
             if (lo + d < first || lo + d >= end) continue;  // partial first/last unit
             double hashedSeed = hashed1, node = node1;
             if (sd.len > 0) {  // character 0 is d; the empty seed has none
-                hashedSeed = ph_step(hashedSeed, SEEDCHARS[d], 0);
-                node = ph_step(node, SEEDCHARS[d], PO_VOUCHER1_LEN);
+                hashedSeed = po_ph_step(hashedSeed, SEEDCHARS[d], 0);
+                node = po_ph_step(node, SEEDCHARS[d], PO_VOUCHER1_LEN);
             }
             if (po_voucher1_is_telescope(hashedSeed, node)) po_push(out, count, cap, (u64)(lo + d));
         }

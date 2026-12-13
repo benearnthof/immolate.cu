@@ -200,3 +200,79 @@ python3 bench.py ./immolate
 #   -g  8192 -t  384  2124.27 M seeds/s
 #   -g  4096 -t   96  2122.69 M seeds/s
 #   -g  4096 -t  384  2121.39 M seeds/s
+
+# staged kernel tests 
+# 4090
+FILTER=perkeo_observatory bash run_bench.sh # baseline
+Top 10:
+  -g  4096 -t  256  1037.36 M seeds/s
+  -g  4096 -t   64  1035.94 M seeds/s
+  -g  4096 -t  128  1035.39 M seeds/s
+  -g   128 -t  512  1034.08 M seeds/s
+  -g  4096 -t  512  1033.90 M seeds/s
+  -g   256 -t  512  1033.86 M seeds/s
+  -g  1024 -t  256  1033.53 M seeds/s
+  -g  2048 -t  256  1033.38 M seeds/s
+  -g   512 -t  256  1033.35 M seeds/s
+  -g   512 -t  512  1033.14 M seeds/s
+
+# 4090
+FILTER=perkeo_observatory_staged bash run_bench.sh   # staged
+Top 10:
+  -g  4096 -t  512  1672.96 M seeds/s
+  -g  4096 -t  256  1670.20 M seeds/s
+  -g  2048 -t  512  1667.88 M seeds/s
+  -g  4096 -t  128  1665.60 M seeds/s
+  -g  2048 -t  256  1665.06 M seeds/s
+  -g  1024 -t  512  1662.90 M seeds/s
+  -g  2048 -t   64  1655.19 M seeds/s
+  -g  4096 -t   64  1653.51 M seeds/s
+  -g  1024 -t  128  1653.38 M seeds/s
+  -g  1024 -t  256  1648.24 M seeds/s
+
+for b in 50000000 200000000 500000000 1000000000; do echo "b=$b"; ./immolate -n 10000000000 -c 2 -g 4096 -t 512 -b $b | grep Done; done
+# batch size makes less than 3% of a difference, fine for now
+
+# after hardcoding a specialized kernel for stage 1 of the perkeo-observatory filter:
+FILTER=perkeo_observatory_staged bash run_bench.sh
+Top 10:
+  -g  4096 -t  512  2027.12 M seeds/s
+  -g  4096 -t  256  2023.74 M seeds/s
+  -g  2048 -t  512  2022.43 M seeds/s
+  -g  4096 -t  128  2018.91 M seeds/s
+  -g  2048 -t  256  2017.87 M seeds/s
+  -g  1024 -t  512  2015.28 M seeds/s
+  -g  2048 -t   64  2006.26 M seeds/s
+  -g  4096 -t   64  2000.01 M seeds/s
+  -g  1024 -t  128  1998.94 M seeds/s
+  -g  2048 -t  128  1993.56 M seeds/s
+
+# quick check to see if RNG or pseudohash requires more work (really should be using nsight compute xd)
+rm -rf /tmp/probe && mkdir /tmp/probe && cp immolate.cu *.cuh /tmp/probe/
+sed -i 's/i < 10; i++) lr_next/i < 0; i++) lr_next/' /tmp/probe/util.cuh
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' /tmp/probe/immolate.cu -o /tmp/probe/immolate
+/tmp/probe/immolate -n 20000000000 -c 2 -g 4096 -t 512
+./immolate -n 20000000000 -c 2 -g 4096 -t 512
+
+# checking hand coded hashing
+cp immolate /tmp/immolate_prev
+git apply hash_trunc_kernel1.patch
+FILTER=perkeo_observatory_staged bash run_bench.sh
+for i in 1 2 3; do for b in /tmp/immolate_prev ./immolate; do echo $b; $b -n 20000000000 -c 2 -g 4096 -t 512 | grep Done; done; done
+
+# custom hashing leads to another 3.6% gain
+Top 10:
+  -g  4096 -t  512  2104.00 M seeds/s
+  -g  4096 -t  256  2100.32 M seeds/s
+  -g  2048 -t  512  2098.19 M seeds/s
+  -g  4096 -t  128  2094.97 M seeds/s
+  -g  2048 -t  256  2092.69 M seeds/s
+  -g  1024 -t  512  2089.53 M seeds/s
+  -g  2048 -t   64  2084.08 M seeds/s
+  -g  4096 -t   64  2075.76 M seeds/s
+  -g  1024 -t  128  2073.60 M seeds/s
+  -g  2048 -t  128  2068.13 M seeds/s
+
+# This outperforms the unmodified searcher on H200 and almost matches the tweaked H200 performance without specialized kernels. 
+# Very impressive.
+# Testing on H200 next
