@@ -44,14 +44,69 @@ __device__ __forceinline__ double po_hash_siblings(const seed& sd, int klen) {
     return num;
 }
 
+// ---------------------------------------------------------------------------
+// The voucher draw without running the generator.
+//
+// The pick is l_randint(1, 32), which is bits 47..51 of the 11th lr_next() output
+// after seeding (10 warm-up calls, then the draw), plus 1. Each of the four state
+// words evolves on its own using only shifts, ANDs and XORs, so every output bit is
+// the parity of a fixed subset of the seeded state bits. Those subsets (masks) are
+// worked out at compile time.
+// ---------------------------------------------------------------------------
+static_assert(NUM_CHARS == 35, "seed alphabet changed");
+
+// 11 steps of one state word; the shift amounts are those of lr_next().
+__host__ __device__ constexpr u64 po_advance_word(u64 z, int word) {
+    const int a = word == 0 ? 31 : word == 1 ? 19 : word == 2 ? 24 : 21;
+    const int b = word == 0 ? 45 : word == 1 ? 30 : word == 2 ? 48 : 39;
+    const int c = word == 0 ? 1 : word == 1 ? 6 : word == 2 ? 9 : 17;
+    const int d = word == 0 ? 18 : word == 1 ? 28 : word == 2 ? 7 : 8;
+    for (int step = 0; step < 11; step++) z = (((z << a) ^ z) >> b) ^ ((z & (~0ULL << c)) << d);
+    return z;
+}
+
+// Which seeded bits of state word `word` feed output bit `bit`.
+__host__ __device__ constexpr u64 po_draw_mask(int word, int bit) {
+    u64 mask = 0;
+    for (int j = 0; j < 64; j++) mask |= ((po_advance_word(1ULL << j, word) >> bit) & 1ULL) << j;
+    return mask;
+}
+
+template <int BIT>
+__device__ __forceinline__ u32 po_draw_bit(const u64 state[4]) {
+    constexpr u64 m0 = po_draw_mask(0, BIT), m1 = po_draw_mask(1, BIT);
+    constexpr u64 m2 = po_draw_mask(2, BIT), m3 = po_draw_mask(3, BIT);
+    const u64 x = (state[0] & m0) ^ (state[1] & m1) ^ (state[2] & m2) ^ (state[3] & m3);
+    return __popcll(x) & 1u;
+}
+
+// Same as l_randint(randomseed(d), 1, 32) - 1.
+__device__ __forceinline__ u32 po_first_draw_of_32(double d) {
+    u64 state[4];
+    u32 r = 0x11090601;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {  // the seeding loop of randomseed()
+        const u32 m = 1u << (r & 255);
+        r >>= 8;
+        d = d * 3.14159265358979323846;
+        d = d + 2.7182818284590452354;
+        dbllong v;
+        v.d = d;
+        if (v.ul < m) v.ul += m;
+        state[i] = v.ul;
+    }
+    return po_draw_bit<47>(state) | (po_draw_bit<48>(state) << 1) | (po_draw_bit<49>(state) << 2) |
+           (po_draw_bit<50>(state) << 3) | (po_draw_bit<51>(state) << 4);
+}
+
 // hashedSeed: pseudohash(seed). node: hash state after all seed characters for "Voucher1".
 __device__ __forceinline__ bool po_voucher1_is_telescope(double hashedSeed, double node) {
     const char key[] = "Voucher1";
 #pragma unroll
     for (int i = PO_VOUCHER1_LEN - 1; i >= 0; i--) node = po_ph_step(node, key[i], i);
     node = roundDigits(fract(node * 1.72431234 + 2.134453429141), 13);  // as get_node_child()
-    lrandom rng = randomseed((node + hashedSeed) / 2);
-    return VOUCHERS[l_randint(&rng, 1, VOUCHERS[0])] == Telescope;
+    // VOUCHERS[0] is the list length, 32.
+    return VOUCHERS[po_first_draw_of_32((node + hashedSeed) / 2) + 1] == Telescope;
 }
 
 // Stage 2: after buying Telescope, Observatory is the ante 2 voucher.

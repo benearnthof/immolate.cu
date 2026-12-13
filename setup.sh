@@ -305,5 +305,40 @@ Done in 10.933719s
 # on the H200 we do see noticable improvements in performance when only keeping required bits.
 # this might be the last change for now. 
 
+# adding the needed bits only kernel
+# git apply -R bits_only_draw_kernel1.patch
+FILTER=perkeo_observatory_staged bash run_bench.sh
+# results without bit hack show slight improvement to prior run, this is why we test on the same machine
+Top 10:
+  -g  4096 -t  256  18105.57 M seeds/s
+  -g  4096 -t  512  18014.99 M seeds/s
+  -g  2048 -t  512  17976.73 M seeds/s
+  -g  1024 -t  512  17662.51 M seeds/s
+  -g  2048 -t  256  17594.22 M seeds/s
+  -g  4096 -t  128  17517.10 M seeds/s
+  -g   512 -t  512  17063.16 M seeds/s
+  -g  4096 -t   64  16887.04 M seeds/s
+  -g  1024 -t  256  16788.74 M seeds/s
+  -g  2048 -t  128  16700.98 M seeds/s
+
+# now applying the patch and running the benchmark again
+git apply bits_only_draw_kernel1.patch
+cp immolate /tmp/immolate_prev
+FILTER=perkeo_observatory_staged bash run_bench.sh
+Top 10:
+  -g  2048 -t  512  21102.39 M seeds/s
+  -g  4096 -t  512  21095.70 M seeds/s
+  -g  4096 -t  256  21062.57 M seeds/s
+  -g  1024 -t  512  20625.49 M seeds/s
+  -g  2048 -t  256  20384.23 M seeds/s
+  -g  4096 -t  128  20345.66 M seeds/s
+  -g   512 -t  512  19866.46 M seeds/s
+  -g  4096 -t   64  19573.64 M seeds/s
+  -g  1024 -t  256  19394.14 M seeds/s
+  -g  2048 -t  128  19305.23 M seeds/s
+
+for i in 1 2 3; do for b in /tmp/immolate_prev ./immolate; do echo $b; $b -n 200000000000 -c 2 -g 4096 -t 512 | grep Done; done; done
+
+
 # full space run
 ./immolate -c 1 -g 4096 -t 512 > perkeo_observatory_all.txt
