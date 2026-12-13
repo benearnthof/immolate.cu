@@ -6,6 +6,14 @@ A minimal CUDA port of the [Immolate](https://github.com/SpectralPack/Immolate) 
 ## Benchmarks
 After some minor performance tweaks (see setup.sh) benchmarks on a 1xH200 SXM machine yielded about 1.647e9 seeds per second.  
 The total number of valid seeds in Balatro is 2.318e12 (check https://balatrowiki.org/w/Seed) so assuming perfect parallelism on an 8xH200 instance would allow us to search through the entire seed space in about (2.318e12 / (1.647e9 * 8)) = 176 seconds. At current spot prices this would cost us about $2.15. This depends, of course, on the chosen filter. We only tested the `perkeo_observatory` filter so far and confirmed correctness with https://miaklwalker.github.io/Blueprint. 
+### Update
+After adding slight performance tweaks to the searcher itself and implementing a custom multi stage kernel for the Perkeo-Observatory filter we are now limited by double-precision throughput on the 4090. With an added custom hashing implementation, yielding another ~3.6% increase in throughput we get the following maximum seed per second values on 4090 and H200 respectively:
+```bash
+RTX 4090     -g  4096 -t  512  2104.00 M seeds/s
+H200         -g  4096 -t  512  17945.44 M seeds/s
+```
+A quick test revealed that this is not the ceiling yet, computing only needed bits for this custom kernel might lead to further improvements in throughput. 
+On a single H200 this crunches through 2.318e12 seeds in roughly 130 seconds.
 
 Update: We now tested the "speedrun" filter with performance tweaks mentioned in https://github.com/SpectralPack/Immolate/pull/65 and obtained the following results:  
 ```bash
