@@ -276,3 +276,34 @@ Top 10:
 # This outperforms the unmodified searcher on H200 and almost matches the tweaked H200 performance without specialized kernels. 
 # Very impressive.
 # Testing on H200 next
+Top 10:
+  -g  4096 -t  512  17945.44 M seeds/s
+  -g  2048 -t  512  17892.75 M seeds/s
+  -g  4096 -t  256  17771.82 M seeds/s
+  -g  1024 -t  512  17525.82 M seeds/s
+  -g  2048 -t  256  17515.44 M seeds/s
+  -g  4096 -t  128  17439.64 M seeds/s
+  -g   512 -t  512  16986.30 M seeds/s
+  -g  4096 -t   64  16782.23 M seeds/s
+  -g  1024 -t  256  16713.51 M seeds/s
+  -g  2048 -t  128  16629.43 M seeds/s
+
+# Jesus Christ
+
+# another quick probe
+rm -rf /tmp/probe && mkdir /tmp/probe && cp immolate.cu *.cuh /tmp/probe/
+sed -i 's/i < 10; i++) lr_next/i < 0; i++) lr_next/' /tmp/probe/util.cuh
+nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' /tmp/probe/immolate.cu -o /tmp/probe/immolate
+for b in /tmp/probe/immolate ./immolate; do echo $b; $b -n 200000000000 -c 2 -g 4096 -t 512 | grep -E "Stage|Done"; done
+
+Stage survivors: 6249894895 after Telescope, 201586309 after Observatory
+Done in 7.489124s
+./immolate
+Stage survivors: 6249937878 after Telescope, 201613080 after Observatory
+Done in 10.933719s
+
+# on the H200 we do see noticable improvements in performance when only keeping required bits.
+# this might be the last change for now. 
+
+# full space run
+./immolate -c 1 -g 4096 -t 512 > perkeo_observatory_all.txt
