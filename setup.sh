@@ -395,3 +395,15 @@ Top 10:
 
 # H200
 FILTER=perkeo_observatory_staged bash run_bench.sh 
+Top 10:
+  -g  4096 -t  512  3707.95 M seeds/s
+  -g  4096 -t  128  3656.26 M seeds/s
+  -g  4096 -t  256  3634.96 M seeds/s
+  -g  2048 -t  512  3619.39 M seeds/s
+  -g  1024 -t  512  3544.53 M seeds/s
+  -g  4096 -t   64  3531.57 M seeds/s
+  -g  2048 -t  128  3514.65 M seeds/s
+  -g   512 -t  512  3512.63 M seeds/s
+  -g  2048 -t  256  3507.60 M seeds/s
+  -g  1024 -t  256  3459.53 M seeds/s
+  
