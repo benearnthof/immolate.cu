@@ -182,3 +182,21 @@ python3 bench.py ./immolate
 
 # it seems the bottleneck is now the mutlti stage nature of the filters themselves.
 # some more quick tests on H200, then I'll take a look at individual filters.
+
+# H200
+# top 3 before: 
+#   -g  4096 -t  256  1647.23 M seeds/s
+#   -g  4096 -t  128  1641.00 M seeds/s
+#   -g  2048 -t  256  1621.34 M seeds/s
+# top 10 after both tweaks
+# Top 10:
+#   -g  8192 -t  128  2164.17 M seeds/s
+#   -g  8192 -t  256  2159.39 M seeds/s
+#   -g  8192 -t  192  2157.65 M seeds/s
+#   -g  8192 -t   96  2146.86 M seeds/s
+#   -g  4096 -t  192  2146.84 M seeds/s
+#   -g  2048 -t  384  2143.29 M seeds/s
+#   -g  4096 -t  256  2138.29 M seeds/s
+#   -g  8192 -t  384  2124.27 M seeds/s
+#   -g  4096 -t   96  2122.69 M seeds/s
+#   -g  4096 -t  384  2121.39 M seeds/s
