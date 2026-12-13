@@ -146,7 +146,8 @@ __device__ inline item next_joker_edition(instance* inst, rsrc itemSource, int a
 
 // Roll the joker itself, given an already-rolled rarity.
 __device__ inline item joker_of_rarity(instance* inst, rarity r, rsrc itemSource, int ante) {
-    if (r == Rarity_Legendary) return randchoice_common(inst, R_Joker_Legendary, itemSource, ante, LEGENDARY_JOKERS);
+    // Since 1.0.1 Legendaries come from one stream, "Joker4", whatever the source and ante.
+    if (r == Rarity_Legendary) return randchoice_simple(inst, R_Joker_Legendary, LEGENDARY_JOKERS);
     if (r == Rarity_Rare)      return randchoice_common(inst, R_Joker_Rare, itemSource, ante, RARE_JOKERS);
     if (r == Rarity_Uncommon)  return randchoice_common(inst, R_Joker_Uncommon, itemSource, ante, UNCOMMON_JOKERS);
     return randchoice_common(inst, R_Joker_Common, itemSource, ante, COMMON_JOKERS);

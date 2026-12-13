@@ -108,7 +108,7 @@ plus Perkeo):
 
 ```sh
 ./build/Immolate -n 200000 -c 1
-# 5XW, 1H3U, 1KX3
+# JVF2, 63R3
 ```
 
 The kernel visits seeds in a strided order across threads, so the print order may differ.

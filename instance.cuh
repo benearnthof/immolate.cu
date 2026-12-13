@@ -99,6 +99,9 @@ __device__ inline double pseudohash_with_seed(instance* inst, const text& key) {
 __device__ inline void i_init(instance* inst, seed s, ph_shared* ph = nullptr) {
     memset(&inst->locked, 0, sizeof(inst->locked));  // everything unlocked
     inst->locked[RETRY] = true;                      // RETRY is always "locked"
+    // An upgraded voucher is only offered once its base is owned; activate_voucher()
+    // unlocks it. Base and upgrade alternate in the item list.
+    for (int v = V_BEGIN + 2; v < V_END; v += 2) inst->locked[v] = true;
     memset(inst->params.vouchers, 0, sizeof(inst->params.vouchers));
     inst->params.deckCards[0] = RETRY;
     inst->sd = s;

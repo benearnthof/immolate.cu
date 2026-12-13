@@ -19,11 +19,13 @@
 // ---------------------------------------------------------------------------
 // Stage 1: Telescope is the ante 1 voucher.
 //
-// Specialized to the single RNG draw this takes, on the node "Voucher1": no instance,
-// no node-name building, no cache. No voucher is locked at this point (init_locks()
-// only locks bosses and tags for these arguments), so the draw is never rerolled.
+// Specialized to the voucher draws: no instance, no node-name building, no cache.
+// Upgraded vouchers cannot be offered yet, so a draw that picks one is rerolled from
+// the node "Voucher1_resample2", then "_resample3", and so on, as next_voucher() does.
+// Half of all draws are rerolled.
 // ---------------------------------------------------------------------------
-constexpr int PO_VOUCHER1_LEN = 8;  // strlen("Voucher1")
+constexpr int PO_VOUCHER1_LEN = 8;   // strlen("Voucher1")
+constexpr int PO_RESAMPLE_LEN = 17;  // strlen("Voucher1_resample"), before the number
 
 // ph_step() with one change: the integer part of a + b is taken with trunc() instead of
 // a round trip through i64. The result is bit for bit the same (a + b is far inside the
@@ -99,14 +101,43 @@ __device__ __forceinline__ u32 po_first_draw_of_32(double d) {
            (po_draw_bit<50>(state) << 3) | (po_draw_bit<51>(state) << 4);
 }
 
-// hashedSeed: pseudohash(seed). node: hash state after all seed characters for "Voucher1".
-__device__ __forceinline__ bool po_voucher1_is_telescope(double hashedSeed, double node) {
+// The voucher picked by a node whose hash state has been advanced over the whole name.
+__device__ __forceinline__ item po_voucher_from_state(double hashedSeed, double node) {
+    node = roundDigits(fract(node * 1.72431234 + 2.134453429141), 13);  // as get_node_child()
+    // VOUCHERS[0] is the list length, 32.
+    return VOUCHERS[po_first_draw_of_32((node + hashedSeed) / 2) + 1];
+}
+
+__device__ __forceinline__ bool po_is_upgrade(item voucher) {
+    return (voucher - (V_BEGIN + 1)) % 2 == 1;
+}
+
+// First draw, node "Voucher1". `node` is the hash state after all seed characters.
+__device__ __forceinline__ item po_voucher1(double hashedSeed, double node) {
     const char key[] = "Voucher1";
 #pragma unroll
     for (int i = PO_VOUCHER1_LEN - 1; i >= 0; i--) node = po_ph_step(node, key[i], i);
-    node = roundDigits(fract(node * 1.72431234 + 2.134453429141), 13);  // as get_node_child()
-    // VOUCHERS[0] is the list length, 32.
-    return VOUCHERS[po_first_draw_of_32((node + hashedSeed) / 2) + 1] == Telescope;
+    return po_voucher_from_state(hashedSeed, node);
+}
+
+// Reroll, node "Voucher1_resample<n>" with n from 2 to 99 (n = 100 has probability
+// 2^-98). `node` is the hash state after all seed characters for that name's length.
+__device__ __forceinline__ item po_voucher1_reroll(double hashedSeed, double node, int n) {
+    const char key[] = "Voucher1_resample";
+    if (n < 10) {
+        node = po_ph_step(node, (char)('0' + n), PO_RESAMPLE_LEN);
+    } else {
+        node = po_ph_step(node, (char)('0' + n % 10), PO_RESAMPLE_LEN + 1);
+        node = po_ph_step(node, (char)('0' + n / 10), PO_RESAMPLE_LEN);
+    }
+#pragma unroll
+    for (int i = PO_RESAMPLE_LEN - 1; i >= 0; i--) node = po_ph_step(node, key[i], i);
+    return po_voucher_from_state(hashedSeed, node);
+}
+
+// Finish a sibling hash state with character 0 (the empty seed has none).
+__device__ __forceinline__ double po_hash_first(double state, const seed& sd, int d, int klen) {
+    return sd.len > 0 ? po_ph_step(state, SEEDCHARS[d], klen) : state;
 }
 
 // Stage 2: after buying Telescope, Observatory is the ante 2 voucher.
@@ -144,7 +175,10 @@ __device__ inline void po_push(u64* out, u32* count, u32 cap, u64 rank) {
     if (slot < cap) out[slot] = rank;
 }
 
-// Same seed walk as search_thread().
+// Same seed walk as search_thread(). A work unit is handled in two passes: first the
+// first draw of every seed, then the rerolls. In the second pass each lane works
+// through its own list one draw at a time, so a seed needing many rerolls does not
+// hold up the rest of the warp.
 __global__ void po_kernel_telescope(i64 first, i64 end, u64* out, u32* count, u32 cap) {
     const i64 gid = (i64)blockIdx.x * blockDim.x + threadIdx.x;
     const i64 stride = (i64)gridDim.x * blockDim.x;
@@ -155,14 +189,34 @@ __global__ void po_kernel_telescope(i64 first, i64 end, u64* out, u32* count, u3
         const seed sd = seed_from_rank(lo);
         const double hashed1 = po_hash_siblings(sd, 0);
         const double node1 = po_hash_siblings(sd, PO_VOUCHER1_LEN);
+
+        u64 pending = 0;  // bit d: seed lo + d needs a reroll
         for (int d = 0; d < n; d++) {
             if (lo + d < first || lo + d >= end) continue;  // partial first/last unit
-            double hashedSeed = hashed1, node = node1;
-            if (sd.len > 0) {  // character 0 is d; the empty seed has none
-                hashedSeed = po_ph_step(hashedSeed, SEEDCHARS[d], 0);
-                node = po_ph_step(node, SEEDCHARS[d], PO_VOUCHER1_LEN);
+            const item v = po_voucher1(po_hash_first(hashed1, sd, d, 0),
+                                       po_hash_first(node1, sd, d, PO_VOUCHER1_LEN));
+            if (po_is_upgrade(v)) pending |= 1ULL << d;
+            else if (v == Telescope) po_push(out, count, cap, (u64)(lo + d));
+        }
+        if (pending == 0) continue;
+
+        // Names "_resample2".."_resample9" have one length, "_resample10" and up another.
+        const double node18 = po_hash_siblings(sd, PO_RESAMPLE_LEN + 1);
+        const double node19 = po_hash_siblings(sd, PO_RESAMPLE_LEN + 2);
+        int resample = 2;
+        while (pending != 0) {
+            const int d = __ffsll((long long)pending) - 1;
+            const int klen = PO_RESAMPLE_LEN + (resample < 10 ? 1 : 2);
+            const item v = po_voucher1_reroll(po_hash_first(hashed1, sd, d, 0),
+                                              po_hash_first(resample < 10 ? node18 : node19, sd, d, klen),
+                                              resample);
+            if (po_is_upgrade(v)) {
+                resample++;
+                continue;
             }
-            if (po_voucher1_is_telescope(hashedSeed, node)) po_push(out, count, cap, (u64)(lo + d));
+            if (v == Telescope) po_push(out, count, cap, (u64)(lo + d));
+            pending &= pending - 1;  // done with seed d
+            resample = 2;
         }
     }
 }
@@ -222,10 +276,10 @@ static void staged_search(int blocks, int threads, i64 first, i64 end, i64 batch
     if (batch <= 0) batch = (i64)blocks * threads * NUM_CHARS * 16;
     if (batch > maxBatch) batch = maxBatch;
 
-    // Stage 1 keeps about 1 in 32 seeds and stage 2 about 1 in 32 of those.
+    // Stage 1 keeps about 1 in 16 seeds and stage 2 about 1 in 16 of those.
     // The buffers leave a wide margin on top.
-    const u32 cap1 = (u32)(batch / 16) + 4096;
-    const u32 cap2 = cap1 / 16 + 4096;
+    const u32 cap1 = (u32)(batch / 8) + 4096;
+    const u32 cap2 = cap1 / 8 + 4096;
 
     u64 *d_list1 = NULL, *d_list2 = NULL;
     u32 *d_count1 = NULL, *d_count2 = NULL;

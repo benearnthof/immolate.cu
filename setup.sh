@@ -342,3 +342,22 @@ for i in 1 2 3; do for b in /tmp/immolate_prev ./immolate; do echo $b; $b -n 200
 
 # full space run
 ./immolate -c 1 -g 4096 -t 512 > perkeo_observatory_all.txt
+
+## Update. I found two bugs related to how we check legendary jokers which resulted in incorrect seeds being printed.
+
+git apply fix_legendary_and_vouchers.patch
+FILTER=perkeo_observatory_staged bash run_bench.sh     # regression should PASS with 21465 seeds
+
+Top 10:
+  -g  4096 -t  512   302.98 M seeds/s
+  -g  4096 -t  256   299.22 M seeds/s
+  -g  2048 -t  256   298.82 M seeds/s
+  -g  2048 -t  512   298.61 M seeds/s
+  -g  1024 -t  512   298.54 M seeds/s
+  -g  4096 -t  128   298.46 M seeds/s
+  -g  1024 -t  256   297.82 M seeds/s
+  -g   512 -t  512   296.83 M seeds/s
+  -g  4096 -t   64   296.74 M seeds/s
+  -g  2048 -t  128   296.66 M seeds/s
+
+  # it seems our prior results were overly optimistic
