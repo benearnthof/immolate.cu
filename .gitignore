@@ -1,6 +1,7 @@
 ptxas_report.txt
 immolate
 immolate_prof
+immolate_regress
 bench_results.csv
 results/*
 *.patch

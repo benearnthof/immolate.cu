@@ -148,197 +148,7 @@ FILTER=speedrun_lean CUTOFF=500 bash run_bench.sh
 # optimal parameters for a final test
 ./immolate_speedrun_lean -n 1000000000 -c 500 -g 4096 -t 128 # Done in 3.398676s
 
-# additional performance improvements: shared hashing
-nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory.cuh"' immolate.cu -o immolate
-
-./regress.sh baseline # we now take 1.8B seeds for a spin as we have swapped character hashing order
-./regress.sh check # should return 5505 matches
-
-python3 bench.py ./immolate
-# Top 10: (4090)
-#   -g   512 -t  512   895.00 M seeds/s
-#   -g   512 -t   96   893.64 M seeds/s
-#   -g  1024 -t   64   893.60 M seeds/s
-#   -g   768 -t   64   893.48 M seeds/s
-#   -g   128 -t  384   893.39 M seeds/s
-#   -g   128 -t  512   893.07 M seeds/s
-#   -g  1024 -t   32   892.45 M seeds/s
-#   -g   512 -t   64   891.60 M seeds/s
-#   -g   512 -t  128   891.37 M seeds/s
-#   -g  1536 -t   32   890.12 M seeds/s
-
-# after bitset tweak
-# Top 10:
-#   -g  1024 -t  384   898.95 M seeds/s
-#   -g   768 -t  512   898.51 M seeds/s
-#   -g  8192 -t  384   898.42 M seeds/s
-#   -g  1536 -t   32   898.22 M seeds/s
-#   -g  4096 -t  192   897.96 M seeds/s
-#   -g  2048 -t  128   897.94 M seeds/s
-#   -g   512 -t  512   897.82 M seeds/s
-#   -g  1536 -t  512   897.51 M seeds/s
-#   -g  1024 -t   32   897.30 M seeds/s
-#   -g   512 -t   64   897.21 M seeds/s
-
-# it seems the bottleneck is now the mutlti stage nature of the filters themselves.
-# some more quick tests on H200, then I'll take a look at individual filters.
-
-# H200
-# top 3 before: 
-#   -g  4096 -t  256  1647.23 M seeds/s
-#   -g  4096 -t  128  1641.00 M seeds/s
-#   -g  2048 -t  256  1621.34 M seeds/s
-# top 10 after both tweaks
-# Top 10:
-#   -g  8192 -t  128  2164.17 M seeds/s
-#   -g  8192 -t  256  2159.39 M seeds/s
-#   -g  8192 -t  192  2157.65 M seeds/s
-#   -g  8192 -t   96  2146.86 M seeds/s
-#   -g  4096 -t  192  2146.84 M seeds/s
-#   -g  2048 -t  384  2143.29 M seeds/s
-#   -g  4096 -t  256  2138.29 M seeds/s
-#   -g  8192 -t  384  2124.27 M seeds/s
-#   -g  4096 -t   96  2122.69 M seeds/s
-#   -g  4096 -t  384  2121.39 M seeds/s
-
-# staged kernel tests 
-# 4090
-FILTER=perkeo_observatory bash run_bench.sh # baseline
-Top 10:
-  -g  4096 -t  256  1037.36 M seeds/s
-  -g  4096 -t   64  1035.94 M seeds/s
-  -g  4096 -t  128  1035.39 M seeds/s
-  -g   128 -t  512  1034.08 M seeds/s
-  -g  4096 -t  512  1033.90 M seeds/s
-  -g   256 -t  512  1033.86 M seeds/s
-  -g  1024 -t  256  1033.53 M seeds/s
-  -g  2048 -t  256  1033.38 M seeds/s
-  -g   512 -t  256  1033.35 M seeds/s
-  -g   512 -t  512  1033.14 M seeds/s
-
-# 4090
-FILTER=perkeo_observatory_staged bash run_bench.sh   # staged
-Top 10:
-  -g  4096 -t  512  1672.96 M seeds/s
-  -g  4096 -t  256  1670.20 M seeds/s
-  -g  2048 -t  512  1667.88 M seeds/s
-  -g  4096 -t  128  1665.60 M seeds/s
-  -g  2048 -t  256  1665.06 M seeds/s
-  -g  1024 -t  512  1662.90 M seeds/s
-  -g  2048 -t   64  1655.19 M seeds/s
-  -g  4096 -t   64  1653.51 M seeds/s
-  -g  1024 -t  128  1653.38 M seeds/s
-  -g  1024 -t  256  1648.24 M seeds/s
-
-for b in 50000000 200000000 500000000 1000000000; do echo "b=$b"; ./immolate -n 10000000000 -c 2 -g 4096 -t 512 -b $b | grep Done; done
-# batch size makes less than 3% of a difference, fine for now
-
-# after hardcoding a specialized kernel for stage 1 of the perkeo-observatory filter:
-FILTER=perkeo_observatory_staged bash run_bench.sh
-Top 10:
-  -g  4096 -t  512  2027.12 M seeds/s
-  -g  4096 -t  256  2023.74 M seeds/s
-  -g  2048 -t  512  2022.43 M seeds/s
-  -g  4096 -t  128  2018.91 M seeds/s
-  -g  2048 -t  256  2017.87 M seeds/s
-  -g  1024 -t  512  2015.28 M seeds/s
-  -g  2048 -t   64  2006.26 M seeds/s
-  -g  4096 -t   64  2000.01 M seeds/s
-  -g  1024 -t  128  1998.94 M seeds/s
-  -g  2048 -t  128  1993.56 M seeds/s
-
-# quick check to see if RNG or pseudohash requires more work (really should be using nsight compute xd)
-rm -rf /tmp/probe && mkdir /tmp/probe && cp immolate.cu *.cuh /tmp/probe/
-sed -i 's/i < 10; i++) lr_next/i < 0; i++) lr_next/' /tmp/probe/util.cuh
-nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' /tmp/probe/immolate.cu -o /tmp/probe/immolate
-/tmp/probe/immolate -n 20000000000 -c 2 -g 4096 -t 512
-./immolate -n 20000000000 -c 2 -g 4096 -t 512
-
-# checking hand coded hashing
-cp immolate /tmp/immolate_prev
-git apply hash_trunc_kernel1.patch
-FILTER=perkeo_observatory_staged bash run_bench.sh
-for i in 1 2 3; do for b in /tmp/immolate_prev ./immolate; do echo $b; $b -n 20000000000 -c 2 -g 4096 -t 512 | grep Done; done; done
-
-# custom hashing leads to another 3.6% gain
-Top 10:
-  -g  4096 -t  512  2104.00 M seeds/s
-  -g  4096 -t  256  2100.32 M seeds/s
-  -g  2048 -t  512  2098.19 M seeds/s
-  -g  4096 -t  128  2094.97 M seeds/s
-  -g  2048 -t  256  2092.69 M seeds/s
-  -g  1024 -t  512  2089.53 M seeds/s
-  -g  2048 -t   64  2084.08 M seeds/s
-  -g  4096 -t   64  2075.76 M seeds/s
-  -g  1024 -t  128  2073.60 M seeds/s
-  -g  2048 -t  128  2068.13 M seeds/s
-
-# This outperforms the unmodified searcher on H200 and almost matches the tweaked H200 performance without specialized kernels. 
-# Very impressive.
-# Testing on H200 next
-Top 10:
-  -g  4096 -t  512  17945.44 M seeds/s
-  -g  2048 -t  512  17892.75 M seeds/s
-  -g  4096 -t  256  17771.82 M seeds/s
-  -g  1024 -t  512  17525.82 M seeds/s
-  -g  2048 -t  256  17515.44 M seeds/s
-  -g  4096 -t  128  17439.64 M seeds/s
-  -g   512 -t  512  16986.30 M seeds/s
-  -g  4096 -t   64  16782.23 M seeds/s
-  -g  1024 -t  256  16713.51 M seeds/s
-  -g  2048 -t  128  16629.43 M seeds/s
-
-# Jesus Christ
-
-# another quick probe
-rm -rf /tmp/probe && mkdir /tmp/probe && cp immolate.cu *.cuh /tmp/probe/
-sed -i 's/i < 10; i++) lr_next/i < 0; i++) lr_next/' /tmp/probe/util.cuh
-nvcc -O2 -std=c++17 --fmad=false -arch=native -DFILTER_FILE='"perkeo_observatory_staged.cuh"' /tmp/probe/immolate.cu -o /tmp/probe/immolate
-for b in /tmp/probe/immolate ./immolate; do echo $b; $b -n 200000000000 -c 2 -g 4096 -t 512 | grep -E "Stage|Done"; done
-
-Stage survivors: 6249894895 after Telescope, 201586309 after Observatory
-Done in 7.489124s
-./immolate
-Stage survivors: 6249937878 after Telescope, 201613080 after Observatory
-Done in 10.933719s
-
-# on the H200 we do see noticable improvements in performance when only keeping required bits.
-# this might be the last change for now. 
-
-# adding the needed bits only kernel
-# git apply -R bits_only_draw_kernel1.patch
-FILTER=perkeo_observatory_staged bash run_bench.sh
-# results without bit hack show slight improvement to prior run, this is why we test on the same machine
-Top 10:
-  -g  4096 -t  256  18105.57 M seeds/s
-  -g  4096 -t  512  18014.99 M seeds/s
-  -g  2048 -t  512  17976.73 M seeds/s
-  -g  1024 -t  512  17662.51 M seeds/s
-  -g  2048 -t  256  17594.22 M seeds/s
-  -g  4096 -t  128  17517.10 M seeds/s
-  -g   512 -t  512  17063.16 M seeds/s
-  -g  4096 -t   64  16887.04 M seeds/s
-  -g  1024 -t  256  16788.74 M seeds/s
-  -g  2048 -t  128  16700.98 M seeds/s
-
-# now applying the patch and running the benchmark again
-git apply bits_only_draw_kernel1.patch
-cp immolate /tmp/immolate_prev
-FILTER=perkeo_observatory_staged bash run_bench.sh
-Top 10:
-  -g  2048 -t  512  21102.39 M seeds/s
-  -g  4096 -t  512  21095.70 M seeds/s
-  -g  4096 -t  256  21062.57 M seeds/s
-  -g  1024 -t  512  20625.49 M seeds/s
-  -g  2048 -t  256  20384.23 M seeds/s
-  -g  4096 -t  128  20345.66 M seeds/s
-  -g   512 -t  512  19866.46 M seeds/s
-  -g  4096 -t   64  19573.64 M seeds/s
-  -g  1024 -t  256  19394.14 M seeds/s
-  -g  2048 -t  128  19305.23 M seeds/s
-
-for i in 1 2 3; do for b in /tmp/immolate_prev ./immolate; do echo $b; $b -n 200000000000 -c 2 -g 4096 -t 512 | grep Done; done; done
-
+# removed benchmarks performed on incorrect kernel
 
 # full space run
 ./immolate -c 1 -g 4096 -t 512 > perkeo_observatory_all.txt
@@ -407,3 +217,52 @@ Top 10:
   -g  2048 -t  256  3507.60 M seeds/s
   -g  1024 -t  256  3459.53 M seeds/s
   
+# staged kernel for speedrun filter
+# 4090
+FILTER=speedrun_lean bash run_bench.sh
+Top 10:
+  -g  4096 -t  256   153.91 M seeds/s
+  -g  4096 -t  512   153.81 M seeds/s
+  -g  2048 -t  512   153.81 M seeds/s
+  -g   256 -t  512   153.75 M seeds/s
+  -g   512 -t  128   153.72 M seeds/s
+  -g   512 -t   64   153.71 M seeds/s
+  -g   256 -t  128   153.71 M seeds/s
+  -g   256 -t  256   153.67 M seeds/s
+  -g  4096 -t   64   153.64 M seeds/s
+  -g  2048 -t   64   153.58 M seeds/s
+
+# 4090
+FILTER=speedrun_staged bash run_bench.sh
+Top 10:
+  -g  4096 -t  512   491.01 M seeds/s
+  -g  4096 -t  256   490.62 M seeds/s
+  -g  2048 -t  512   489.78 M seeds/s
+  -g  2048 -t  256   485.32 M seeds/s
+  -g  1024 -t  512   484.95 M seeds/s
+  -g  4096 -t  128   483.65 M seeds/s
+  -g  1024 -t  256   480.15 M seeds/s
+  -g   512 -t  512   478.90 M seeds/s
+  -g  4096 -t   64   477.90 M seeds/s
+  -g  2048 -t  128   477.27 M seeds/s
+# very impressie results. The staged kernel on 4090 outperforms the lean kernel on H200.
+
+# 4090
+# after swapping to a staged kernel that only computes the 6 bits needed for joker filtering 
+FILTER=speedrun_staged bash run_bench.sh
+Top 10:
+  -g  4096 -t  512   494.91 M seeds/s
+  -g  4096 -t  256   494.42 M seeds/s
+  -g  2048 -t  512   494.14 M seeds/s
+  -g  2048 -t  256   491.13 M seeds/s
+  -g  4096 -t  128   490.70 M seeds/s
+  -g  1024 -t  512   490.56 M seeds/s
+  -g  1024 -t  256   484.50 M seeds/s
+  -g   512 -t  512   484.27 M seeds/s
+  -g   256 -t  512   482.95 M seeds/s
+  -g   512 -t  256   481.22 M seeds/s
+# marginally better on 4090. 
+# quick H200 test run to call it a day
+
+# 
+./immolate -n 20000000000 -c 500 -g 4096 -t 512

@@ -18,6 +18,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 FILTER=${FILTER:-perkeo_observatory}
+# speedrun scores are cash amounts, so their "print nothing" cutoff is higher
+[[ "$FILTER" == speedrun* ]] && CUTOFF=${CUTOFF:-500}
 CUTOFF=${CUTOFF:-2}
 TARGET_S=${TARGET_S:-2}
 REPEATS=${REPEATS:-2}
@@ -55,6 +57,14 @@ REF=tests/perkeo_observatory_n1892332261.txt
 if [ "$SKIP_REGRESS" != 1 ] && [[ "$FILTER" == perkeo_observatory* ]] && [ -f "$REF" ]; then
     echo "== regression check"
     G=256 T=256 bash ./regress.sh check ./immolate \
+        || { echo "REGRESSION FAILED - do not trust any numbers from this build"; exit 1; }
+elif [ "$SKIP_REGRESS" != 1 ] && [[ "$FILTER" == speedrun* ]] && [ -f tests/speedrun_n1892332261.txt ]; then
+    # The cutoff normally rises during a search, which makes the output depend on timing,
+    # so the check uses a second build with the cutoff held fixed.
+    echo "== regression check (fixed cutoff build)"
+    nvcc -O2 -std=c++17 --fmad=false -arch=native -DFIXED_FILTER_CUTOFF \
+         -DFILTER_FILE="\"${FILTER}.cuh\"" immolate.cu -o immolate_regress
+    NAME=speedrun REF_CUTOFF=5 G=256 T=256 bash ./regress.sh check ./immolate_regress \
         || { echo "REGRESSION FAILED - do not trust any numbers from this build"; exit 1; }
 else
     echo "== regression check skipped"
