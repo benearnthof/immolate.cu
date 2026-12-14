@@ -262,7 +262,33 @@ Top 10:
   -g   256 -t  512   482.95 M seeds/s
   -g   512 -t  256   481.22 M seeds/s
 # marginally better on 4090. 
-# quick H200 test run to call it a day
+# quick H200 test 
+Top 10:
+  -g  4096 -t  512  5787.44 M seeds/s
+  -g  2048 -t  512  5694.63 M seeds/s
+  -g  4096 -t  256  5626.65 M seeds/s
+  -g  4096 -t  128  5582.20 M seeds/s
+  -g  2048 -t  256  5581.17 M seeds/s
+  -g  1024 -t  512  5540.85 M seeds/s
+  -g   512 -t  512  5516.54 M seeds/s
+  -g  4096 -t   64  5496.88 M seeds/s
+  -g  1024 -t  256  5495.32 M seeds/s
+  -g  2048 -t  128  5490.60 M seeds/s
+# massive improvement
+# grid size seems to have pretty crazy impact here
+Top 10:
+  -g 65536 -t  512  16461.00 M seeds/s
+  -g 32768 -t 1024  15812.82 M seeds/s
+  -g 65536 -t 1024  15797.80 M seeds/s
+  -g 16384 -t 1024  12846.00 M seeds/s
+  -g 32768 -t  512  12707.54 M seeds/s
+  -g 65536 -t  256  11876.13 M seeds/s
+  -g  8192 -t 1024  9567.33 M seeds/s
+  -g 16384 -t  512  8878.15 M seeds/s
+  -g 32768 -t  256  8786.01 M seeds/s
+  -g  8192 -t  512  6815.50 M seeds/s
+
+
 
 # 
-./immolate -n 20000000000 -c 500 -g 4096 -t 512
+./immolate -n 20000000000 -c 500 -g 65536 -t 512
