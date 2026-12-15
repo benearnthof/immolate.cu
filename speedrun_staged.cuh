@@ -1,16 +1,17 @@
 // The speedrun filter as three kernels with survivor compaction. Same results as
 // speedrun.cuh.
 //
-//   stage 1: all seeds in a batch   -> ranks that may have Bull in the ante 2 shop
-//   stage 2: those ranks            -> ranks that do have Bull
+//   stage 1: all seeds in a batch   -> ranks that have Bull among their first two
+//                                      uncommon picks, and which of the two it is
+//   stage 2: those ranks            -> ranks that do have Bull in the ante 2 shop
 //   stage 3: those ranks            -> run the tag loop, print the good ones
 //
-// Only the seed rank is passed between stages; later stages rebuild the instance.
+// Only the seed rank is passed between stages (stage 1 adds one flag bit to it).
 // Build with -DFILTER_FILE='"speedrun_staged.cuh"' (CMake: -DFILTER=speedrun_staged).
 #pragma once
 #include <chrono>
 #include "cuda_check.cuh"
-#include "speedrun_lean.cuh"  // next_shop_joker_only(), and filter() for search.cuh
+#include "speedrun_lean.cuh"  // filter(), which search.cuh refers to
 #include "search.cuh"         // seed_unit(), atomic_max_i64()
 
 #define HAS_STAGED_SEARCH
@@ -21,6 +22,10 @@ __device__ inline void sr_push(u64* out, u32* count, u32 cap, u64 rank) {
     const u32 slot = atomicAdd(count, 1u);
     if (slot < cap) out[slot] = rank;
 }
+
+// Set in a stage 1 survivor when Bull is the second uncommon pick and not the first.
+// Ranks need 42 bits, so the top bit is free.
+constexpr u64 SR_SECOND_ONLY = 1ULL << 63;
 
 // ---------------------------------------------------------------------------
 // Stage 1: can one of the two shop slots be Bull?
@@ -144,8 +149,10 @@ __global__ void sr_kernel_prefilter(i64 first, i64 end, u64* out, u32* count, u3
         const double hashed1 = sr_hash_siblings(sd, 0);
         const double main1 = sr_hash_siblings(sd, SR_MAIN_LEN);
 
-        // Bit d: seed lo + d has a locked first / second pick and no Bull so far.
-        u64 locked1 = 0, locked2 = 0;
+        // A seed is passed on once it is known whether its first pick is Bull, because
+        // stage 2 needs that. Bit d: seed lo + d has a locked first / second pick still
+        // to be rerolled. Bit d of bull2: its second pick is Bull, the first is locked.
+        u64 locked1 = 0, locked2 = 0, bull2 = 0;
         for (int d = 0; d < n; d++) {
             if (lo + d < first || lo + d >= end) continue;  // partial first/last unit
             const double hashedSeed = sr_hash_first(hashed1, sd, d, 0);
@@ -154,11 +161,17 @@ __global__ void sr_kernel_prefilter(i64 first, i64 end, u64* out, u32* count, u3
             for (int i = SR_MAIN_LEN - 1; i >= 0; i--) stream = ph_step(stream, key[i], i);
             const item a = sr_pick(&stream, hashedSeed);
             const item b = sr_pick(&stream, hashedSeed);
-            if (a == Bull || b == Bull) {
+            if (a == Bull) {
                 sr_push(out, count, cap, (u64)(lo + d));
                 continue;
             }
-            if (sr_locked(a)) locked1 |= 1ULL << d;
+            if (sr_locked(a)) {
+                locked1 |= 1ULL << d;
+                if (b == Bull) bull2 |= 1ULL << d;
+            } else if (b == Bull) {
+                sr_push(out, count, cap, (u64)(lo + d) | SR_SECOND_ONLY);
+                continue;
+            }
             if (sr_locked(b)) locked2 |= 1ULL << d;
         }
         if ((locked1 | locked2) == 0) continue;
@@ -168,32 +181,36 @@ __global__ void sr_kernel_prefilter(i64 first, i64 end, u64* out, u32* count, u3
         const double long1 = sr_hash_siblings(sd, SR_RESAMPLE_LEN + 2);
         u64 pending = locked1 | locked2;
         int level = 2;  // which resample stream is next for the current seed
-        bool firstOpen = false, secondOpen = false, fresh = true;
+        bool firstOpen = false, secondOpen = false, secondBull = false, fresh = true;
         while (pending != 0) {
             const int d = __ffsll((long long)pending) - 1;
             if (fresh) {
                 firstOpen = (locked1 >> d) & 1;
                 secondOpen = (locked2 >> d) & 1;
+                secondBull = (bull2 >> d) & 1;
                 fresh = false;
             }
             const int klen = SR_RESAMPLE_LEN + (level < 10 ? 1 : 2);
             const double hashedSeed = sr_hash_first(hashed1, sd, d, 0);
             double stream = sr_resample_stream(sr_hash_first(level < 10 ? short1 : long1, sd, d, klen), level);
-            bool bull = false;
+            bool firstBull = false;
             // The first pick, if still unresolved, takes this stream's first value and
             // the second pick the one after.
             if (firstOpen) {
                 const item a = sr_pick(&stream, hashedSeed);
-                bull = a == Bull;
+                firstBull = a == Bull;
                 firstOpen = sr_locked(a);
             }
             if (secondOpen) {
                 const item b = sr_pick(&stream, hashedSeed);
-                bull = bull || b == Bull;
+                secondBull = b == Bull;
                 secondOpen = sr_locked(b);
             }
-            if (bull || (!firstOpen && !secondOpen)) {
-                if (bull) sr_push(out, count, cap, (u64)(lo + d));
+            // Finished once the first pick is Bull, or is known not to be and the second
+            // pick is settled too (Bull is never locked, so secondBull means settled).
+            if (firstBull || (!firstOpen && (secondBull || !secondOpen))) {
+                if (firstBull) sr_push(out, count, cap, (u64)(lo + d));
+                else if (secondBull) sr_push(out, count, cap, (u64)(lo + d) | SR_SECOND_ONLY);
                 pending &= pending - 1;  // done with seed d
                 level = 2;
                 fresh = true;
@@ -205,19 +222,51 @@ __global__ void sr_kernel_prefilter(i64 first, i64 end, u64* out, u32* count, u3
 }
 
 // ---------------------------------------------------------------------------
-// Stage 2: the shop roll itself, as in speedrun_lean.cuh.
+// Stage 2: is one of the uncommon picks from stage 1 really in the shop?
+//
+// A shop slot takes an uncommon pick if it rolls a joker ("cdt2") of uncommon rarity
+// ("rarity2sho", only drawn for jokers). The picks are used in order, so a first-pick
+// Bull needs one such slot and a second-pick Bull needs both. Edition and sticker rolls
+// have streams of their own, which nothing here reads.
 // ---------------------------------------------------------------------------
+
+// Starting state of the stream `key` for any one seed.
+template <int LEN>
+__device__ __forceinline__ double sr_stream(const seed& sd, const char (&key)[LEN]) {
+    constexpr int klen = LEN - 1;
+    double state = sr_hash_first(sr_hash_siblings(sd, klen), sd, sd.data[0], klen);
+#pragma unroll
+    for (int i = klen - 1; i >= 0; i--) state = ph_step(state, key[i], i);
+    return state;
+}
+
+// Advance a stream and draw from it, as inst_random() does.
+__device__ __forceinline__ double sr_random(double* stream, double hashedSeed) {
+    *stream = roundDigits(fract(*stream * 1.72431234 + 2.134453429141), 13);
+    lrandom rng = randomseed((*stream + hashedSeed) / 2);
+    return l_random(&rng);
+}
+
 __global__ void sr_kernel_shop(const u64* in, u32 n, u64* out, u32* count, u32 cap) {
     const u32 stride = gridDim.x * blockDim.x;
     for (u32 i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += stride) {
-        instance inst;
-        i_init(&inst, seed_from_rank((i64)in[i]));
-        init_locks(&inst, 1, false, true);
-        bool foundBull = false;
+        const bool secondOnly = (in[i] & SR_SECOND_ONLY) != 0;
+        const u64 rank = in[i] & ~SR_SECOND_ONLY;
+        const seed sd = seed_from_rank((i64)rank);
+        const double hashedSeed = sr_hash_first(sr_hash_siblings(sd, 0), sd, sd.data[0], 0);
+        double cardType = sr_stream(sd, "cdt2");
+        double rarityRoll = sr_stream(sd, "rarity2sho");
+
+        int uncommon = 0;
+#pragma unroll
         for (int slot = 0; slot < 2; slot++) {
-            if (next_shop_joker_only(&inst, 2) == Bull) foundBull = true;
+            // Rates on a Red Deck without vouchers: jokers 20 of 28.
+            if (sr_random(&cardType, hashedSeed) * 28.0 < 20.0) {
+                const double r = sr_random(&rarityRoll, hashedSeed);
+                if (r > 0.7 && r <= 0.95) uncommon++;
+            }
         }
-        if (foundBull) sr_push(out, count, cap, in[i]);
+        if (uncommon >= (secondOnly ? 2 : 1)) sr_push(out, count, cap, rank);
     }
 }
 
