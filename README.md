@@ -1,7 +1,25 @@
 # immolate.cu
 
-A minimal CUDA port of the [Immolate](https://github.com/SpectralPack/Immolate) Balatro seed searcher
-(originally OpenCL). Targets Balatro 1.0.1f. Performance is probably subpar in the current state; the aim is a minimal replication.
+A high performance CUDA seed searcher for Balatro. This project started off as a CUDA port of the [Immolate](https://github.com/SpectralPack/Immolate) Balatro seed searcher implemented in OpenCL. After seeing performance improvements added on top of the base version in [this pull request](https://github.com/SpectralPack/Immolate/pull/65) I got inspired to squeeze out as much performance as possible and, as it turns out, there are substantial gains to be had when tweaking individual filters. This implementation targets Balatro version 1.0.1f. Currently only the "Perkeo-Observatory" and "Speedrun" filters are implemented. 
+
+## Performance
+I added a bunch of improvements to the base searcher itself, these are outlined in the pull request linked above. On top of this I added filter-specific performance tweaks, which are outlined in this section.
+In general, I tested each change on my 4090 first, before then benchmarking on a 1xH200 virtual machine. It needs to be noted that the 4090 is quite limited in FP64 performance when compared to later generation GPUs like the H200 (where the latter delivers between 23- and 26x the raw FP64 throughput on paper). Meaning that, naturally, it is harder to gauge directly which tweaks might lead to the biggest improvements when testing on local hardware vs rented enterprise GPUs.  
+
+### General Setup
+The library is compiled with 
+```bash
+nvcc -O2 -std=c++17 --fmad=false -arch=native
+```
+for each GPU. `--fmad=false` is here required, as the Lua pseudo hash and RNG implementation round every multiply and add operation separately, thus fused multiply-add operations would lead to incorrect outputs. Results are presented as millions of seeds per second with the best launch settings found by a quick grid search. Some filters benefit massively from increased grid size, this heavily depends on each stage. Results are preliminary, I'll run exhaustive benchmarks after all filters have been ported. Also I still need to establish the OpenCL baseline which would make these results more informative of course.
+
+#### Results 
+
+| Filter | OpenCL | RTX 4090 | H200 |
+|---|---|---|---|
+| Perkeo-Observatory |---| 334.21 | 3707.95 |
+| Speedrun |---| 494.91 M | 17320.35 |
+
 
 ## Benchmarks
 After some minor performance tweaks (see setup.sh) benchmarks on a 1xH200 SXM machine yielded about 1.647e9 seeds per second.  
