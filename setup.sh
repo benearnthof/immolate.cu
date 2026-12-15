@@ -288,7 +288,47 @@ Top 10:
   -g 32768 -t  256  8786.01 M seeds/s
   -g  8192 -t  512  6815.50 M seeds/s
 
+# after step 4 patch 
+FILTER=speedrun_staged bash run_bench.sh
+# showing a slight improvement on H200
+Top 10:
+  -g  4096 -t  512  6144.85 M seeds/s
+  -g  2048 -t  512  6042.47 M seeds/s
+  -g  4096 -t  256  6014.62 M seeds/s
+  -g  4096 -t  128  5930.59 M seeds/s
+  -g  2048 -t  256  5905.59 M seeds/s
+  -g  1024 -t  512  5871.52 M seeds/s
+  -g  2048 -t  128  5859.94 M seeds/s
+  -g  4096 -t   64  5844.84 M seeds/s
+  -g  1024 -t  256  5823.71 M seeds/s
+  -g   512 -t  512  5813.66 M seeds/s
 
 
-# 
-./immolate -n 20000000000 -c 500 -g 65536 -t 512
+# quick test over larger grid sizes
+python3 bench.py ./immolate -n 100000000000 -c 500 -r 2 \
+    --blocks 8192 16384 32768 65536 --threads 256 512 1024 \
+    | tee results/NVIDIA_H200_speedrun_staged_large_grid.txt
+
+Top 10:
+  -g 65536 -t  512  17320.35 M seeds/s
+  -g 32768 -t 1024  16603.36 M seeds/s
+  -g 65536 -t 1024  16574.36 M seeds/s
+  -g 16384 -t 1024  13523.70 M seeds/s
+  -g 32768 -t  512  13379.83 M seeds/s
+  -g 65536 -t  256  12495.45 M seeds/s
+  -g  8192 -t 1024  10021.33 M seeds/s
+  -g 16384 -t  512  9335.81 M seeds/s
+  -g 32768 -t  256  9248.15 M seeds/s
+  -g 16384 -t  256  7158.38 M seeds/s
+
+
+
+./immolate -n 100000000000 -c 500 -g 65536 -t 512
+Stage survivors: 3305566024 after prefilter, 594342574 with Bull
+Stage times: 4.614s prefilter, 0.556s shop, 0.601s tags
+Done in 5.772525s
+
+./immolate -n 100000000000 -c 500 -g 4096 -t 512 -b 134217728
+Stage survivors: 3305566024 after prefilter, 594342574 with Bull
+Stage times: 6.391s prefilter, 0.576s shop, 0.643s tags
+Done in 7.611586s

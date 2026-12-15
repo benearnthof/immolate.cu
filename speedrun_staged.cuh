@@ -47,17 +47,29 @@ __device__ __forceinline__ bool sr_locked(item j) {
     return j == Stone_Joker || j == Steel_Joker || j == Glass_Joker || j == Lucky_Cat;
 }
 
+// ph_step() with one change, as po_ph_step() in perkeo_observatory_staged.cuh: the integer
+// part of a + b is taken with trunc() instead of a round trip through i64. The result is
+// bit for bit the same (a + b is far inside the i64 range for any nonzero num; num == 0
+// gives NaN either way).
+__device__ __forceinline__ double sr_ph_step(double num, char ch, int i) {
+    double a = 1.1239285023 / num * ch * 3.141592653589793116;
+    double b = 3.141592653589793116 * (i + 1);
+    double int_part = trunc(a + b);
+    double fract_part = fract(fract(a) + fract(b));
+    return fract(int_part + fract_part);
+}
+
 // Hash state after seed characters len-1 .. 1, for a key of length klen before the
 // seed. Shared by sibling seeds, which differ only in character 0.
 __device__ __forceinline__ double sr_hash_siblings(const seed& sd, int klen) {
     double num = 1;
-    for (int j = sd.len - 1; j >= 1; j--) num = ph_step(num, SEEDCHARS[sd.data[j]], klen + j);
+    for (int j = sd.len - 1; j >= 1; j--) num = sr_ph_step(num, SEEDCHARS[sd.data[j]], klen + j);
     return num;
 }
 
 // Finish a sibling state with character 0 = d (the empty seed has none).
 __device__ __forceinline__ double sr_hash_first(double state, const seed& sd, int d, int klen) {
-    return sd.len > 0 ? ph_step(state, SEEDCHARS[d], klen) : state;
+    return sd.len > 0 ? sr_ph_step(state, SEEDCHARS[d], klen) : state;
 }
 
 // The joker draw without running the generator, as po_first_draw_of_32() does in
@@ -125,13 +137,13 @@ __device__ __forceinline__ item sr_pick(double* stream, double hashedSeed) {
 __device__ __forceinline__ double sr_resample_stream(double state, int n) {
     const char key[] = "Joker2sho2_resample";
     if (n < 10) {
-        state = ph_step(state, (char)('0' + n), SR_RESAMPLE_LEN);
+        state = sr_ph_step(state, (char)('0' + n), SR_RESAMPLE_LEN);
     } else {
-        state = ph_step(state, (char)('0' + n % 10), SR_RESAMPLE_LEN + 1);
-        state = ph_step(state, (char)('0' + n / 10), SR_RESAMPLE_LEN);
+        state = sr_ph_step(state, (char)('0' + n % 10), SR_RESAMPLE_LEN + 1);
+        state = sr_ph_step(state, (char)('0' + n / 10), SR_RESAMPLE_LEN);
     }
 #pragma unroll
-    for (int i = SR_RESAMPLE_LEN - 1; i >= 0; i--) state = ph_step(state, key[i], i);
+    for (int i = SR_RESAMPLE_LEN - 1; i >= 0; i--) state = sr_ph_step(state, key[i], i);
     return state;
 }
 
@@ -158,7 +170,7 @@ __global__ void sr_kernel_prefilter(i64 first, i64 end, u64* out, u32* count, u3
             const double hashedSeed = sr_hash_first(hashed1, sd, d, 0);
             double stream = sr_hash_first(main1, sd, d, SR_MAIN_LEN);
 #pragma unroll
-            for (int i = SR_MAIN_LEN - 1; i >= 0; i--) stream = ph_step(stream, key[i], i);
+            for (int i = SR_MAIN_LEN - 1; i >= 0; i--) stream = sr_ph_step(stream, key[i], i);
             const item a = sr_pick(&stream, hashedSeed);
             const item b = sr_pick(&stream, hashedSeed);
             if (a == Bull) {
@@ -236,7 +248,7 @@ __device__ __forceinline__ double sr_stream(const seed& sd, const char (&key)[LE
     constexpr int klen = LEN - 1;
     double state = sr_hash_first(sr_hash_siblings(sd, klen), sd, sd.data[0], klen);
 #pragma unroll
-    for (int i = klen - 1; i >= 0; i--) state = ph_step(state, key[i], i);
+    for (int i = klen - 1; i >= 0; i--) state = sr_ph_step(state, key[i], i);
     return state;
 }
 
